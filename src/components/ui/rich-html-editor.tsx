@@ -13,6 +13,7 @@ import {
   Underline,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { sanitizeTournamentHtml } from "@/lib/sanitize-html";
 import { Button } from "@/components/ui/button";
 
 interface RichHtmlEditorProps {
@@ -53,6 +54,30 @@ export function RichHtmlEditor({
         onChange(editorRef.current.innerHTML);
       }
       setSourceMode(true);
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const html = e.clipboardData.getData("text/html");
+    const plain = e.clipboardData.getData("text/plain");
+
+    if (html && html.trim()) {
+      const cleaned = sanitizeTournamentHtml(html);
+      if (cleaned) {
+        document.execCommand("insertHTML", false, cleaned);
+        if (editorRef.current) {
+          onChange(editorRef.current.innerHTML);
+        }
+        return;
+      }
+    }
+
+    if (plain) {
+      document.execCommand("insertText", false, plain);
+      if (editorRef.current) {
+        onChange(editorRef.current.innerHTML);
+      }
     }
   };
 
@@ -187,6 +212,7 @@ export function RichHtmlEditor({
             }}
             contentEditable
             suppressContentEditableWarning
+            onPaste={handlePaste}
             onInput={(e) => onChange(e.currentTarget.innerHTML)}
             className={cn(
               "min-h-[140px] max-h-72 overflow-y-auto px-3.5 py-3 text-sm text-slate-100 focus:outline-none",

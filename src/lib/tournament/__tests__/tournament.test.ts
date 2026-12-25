@@ -23,6 +23,7 @@ import { sanitizeTournamentHtml } from "@/lib/sanitize-html";
 import {
   createTournamentSchema,
   publicRegisterParticipantSchema,
+  saveDraftSchema,
 } from "@/lib/validators/tournament";
 
 describe("Tournament Draw & Balancing", () => {
@@ -509,5 +510,21 @@ describe("Knockout Bracket & Two-Legged Tie Evaluation", () => {
       nationalId: "12",
     });
     expect(missingIdInvite.success).toBe(false);
+
+    const bloatedRules = `<p style="${"color:red;".repeat(4000)}">Regla 1</p>`;
+    expect(bloatedRules.length).toBeGreaterThan(20000);
+    const draftParsed = saveDraftSchema.safeParse({
+      name: "Copa Reglas Largas",
+      gameName: "EA SPORTS FC 26",
+      rulesHtml: bloatedRules,
+      matchDuration: 5,
+      twoLeggedKnockout: false,
+      isPublished: false,
+      stations: ["PS5"],
+    });
+    expect(draftParsed.success).toBe(true);
+    if (draftParsed.success) {
+      expect(draftParsed.data.rulesHtml).toBe("<p>Regla 1</p>");
+    }
   });
 });

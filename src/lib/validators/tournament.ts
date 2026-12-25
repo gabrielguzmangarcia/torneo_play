@@ -1,4 +1,14 @@
 import { z } from "zod";
+import { sanitizeTournamentHtml } from "@/lib/sanitize-html";
+
+const rulesHtmlSchema = z
+  .preprocess(
+    (val) => (typeof val === "string" ? sanitizeTournamentHtml(val) : val),
+    z
+      .string()
+      .max(200000, "Las reglas no pueden superar los 200,000 caracteres.")
+  )
+  .default("");
 
 export const participantInputSchema = z.preprocess(
   (val) => {
@@ -70,10 +80,7 @@ export const createTournamentSchema = z
       .min(1, "Ingresa el nombre del juego.")
       .max(80, "El nombre del juego no puede superar los 80 caracteres.")
       .default("EA SPORTS FC 26"),
-    rulesHtml: z
-      .string()
-      .max(20000, "Las reglas no pueden superar los 20,000 caracteres.")
-      .default(""),
+    rulesHtml: rulesHtmlSchema,
     matchDuration: z
       .number()
       .int()
@@ -136,10 +143,7 @@ export const saveDraftSchema = z
       .min(1, "Ingresa el nombre del juego.")
       .max(80, "El nombre del juego no puede superar los 80 caracteres.")
       .default("EA SPORTS FC 26"),
-    rulesHtml: z
-      .string()
-      .max(20000, "Las reglas no pueden superar los 20,000 caracteres.")
-      .default(""),
+    rulesHtml: rulesHtmlSchema,
     matchDuration: z.number().int().min(2).max(20),
     twoLeggedKnockout: z.boolean(),
     isPublished: z.boolean().default(false),
