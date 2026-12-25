@@ -27,11 +27,13 @@ import { cn } from "@/lib/utils";
 interface DrawCeremonyProps {
   snapshot: TournamentSnapshot;
   onSnapshotUpdate: (next: TournamentSnapshot) => void;
+  canEdit?: boolean;
 }
 
 export function DrawCeremony({
   snapshot,
   onSnapshotUpdate,
+  canEdit = true,
 }: DrawCeremonyProps) {
   const [spinning, setSpinning] = useState(false);
   const [rouletteTeam, setRouletteTeam] = useState<string>(
@@ -188,35 +190,41 @@ export function DrawCeremony({
                     : ""}
               </CardDescription>
             </div>
-            <div className="flex flex-wrap gap-2.5">
-              <Button
-                type="button"
-                variant={hasDrawn ? "outline" : "default"}
-                size="lg"
-                onClick={handleRunDraw}
-                disabled={spinning || confirming}
-              >
-                <Dices className={cn("h-5 w-5", spinning && "animate-spin")} />
-                {spinning
-                  ? "Sorteando..."
-                  : hasDrawn
-                    ? "Volver a Sortear Todo"
-                    : "Iniciar Sorteo en Vivo"}
-              </Button>
-              {hasDrawn && (
+            {canEdit ? (
+              <div className="flex flex-wrap gap-2.5">
                 <Button
                   type="button"
+                  variant={hasDrawn ? "outline" : "default"}
                   size="lg"
-                  onClick={handleConfirmDraw}
+                  onClick={handleRunDraw}
                   disabled={spinning || confirming}
                 >
-                  <CheckCircle2 className="h-5 w-5" />
-                  {confirming
-                    ? "Generando Fixture..."
-                    : "Confirmar y Generar Fixture"}
+                  <Dices className={cn("h-5 w-5", spinning && "animate-spin")} />
+                  {spinning
+                    ? "Sorteando..."
+                    : hasDrawn
+                      ? "Volver a Sortear Todo"
+                      : "Iniciar Sorteo en Vivo"}
                 </Button>
-              )}
-            </div>
+                {hasDrawn && (
+                  <Button
+                    type="button"
+                    size="lg"
+                    onClick={handleConfirmDraw}
+                    disabled={spinning || confirming}
+                  >
+                    <CheckCircle2 className="h-5 w-5" />
+                    {confirming
+                      ? "Generando Fixture..."
+                      : "Confirmar y Generar Fixture"}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <Badge variant="secondary">
+                Solo el organizador puede ejecutar el sorteo
+              </Badge>
+            )}
           </div>
         </CardHeader>
 
@@ -368,7 +376,7 @@ export function DrawCeremony({
                         <Badge variant="muted" className="shrink-0">
                           Re-roll usado
                         </Badge>
-                      ) : (
+                      ) : canEdit ? (
                         <Button
                           type="button"
                           variant="outline"
@@ -394,7 +402,7 @@ export function DrawCeremony({
                           />
                           Re-roll
                         </Button>
-                      )}
+                      ) : null}
                     </div>
                   ))}
                 </CardContent>

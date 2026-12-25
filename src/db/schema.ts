@@ -9,7 +9,21 @@ import {
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
+export type UserRole = "ADMIN" | "ORGANIZER";
+
+export const users = pgTable("users", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  role: text("role").$type<UserRole>().notNull().default("ORGANIZER"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export type TournamentStatus =
+  | "DRAFT"
   | "DRAW"
   | "GROUP_STAGE"
   | "KNOCKOUT"
@@ -31,7 +45,10 @@ export type MatchStatus = "PENDING" | "IN_PROGRESS" | "COMPLETED";
 export const tournaments = pgTable("tournaments", {
   id: uuid("id").defaultRandom().primaryKey(),
   name: text("name").notNull(),
+  gameName: text("game_name").notNull().default("EA SPORTS FC 26"),
+  rulesHtml: text("rules_html").notNull().default(""),
   status: text("status").$type<TournamentStatus>().notNull().default("DRAW"),
+  isPublished: boolean("is_published").notNull().default(false),
   matchDuration: integer("match_duration").notNull().default(5),
   twoLeggedKnockout: boolean("two_legged_knockout").notNull().default(false),
   teamTierType: text("team_tier_type")
@@ -43,6 +60,9 @@ export const tournaments = pgTable("tournaments", {
     .notNull()
     .default("PRE_DRAW"),
   teamPool: jsonb("team_pool").$type<string[]>().notNull().default([]),
+  createdByUserId: uuid("created_by_user_id").references(() => users.id, {
+    onDelete: "set null",
+  }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -67,6 +87,7 @@ export const participants = pgTable("participants", {
   }),
   groupName: text("group_name"),
   playerName: text("player_name").notNull(),
+  nationalId: text("national_id"),
   assignedTeam: text("assigned_team"),
   rerollUsed: boolean("reroll_used").notNull().default(false),
 });
@@ -103,7 +124,15 @@ export const matches = pgTable("matches", {
   status: text("status").$type<MatchStatus>().notNull().default("PENDING"),
 });
 
-export const tournamentsRelations = relations(tournaments, ({ many }) => ({
+export const usersRelations = relations(users, ({ many }) => ({
+  tournaments: many(tournaments),
+}));
+
+export const tournamentsRelations = relations(tournaments, ({ one, many }) => ({
+  createdBy: one(users, {
+    fields: [tournaments.createdByUserId],
+    references: [users.id],
+  }),
   stations: many(stations),
   participants: many(participants),
   matches: many(matches),
@@ -152,6 +181,7 @@ export const matchesRelations = relations(matches, ({ one }) => ({
   }),
 }));
 
+export type UserRow = typeof users.$inferSelect;
 export type TournamentRow = typeof tournaments.$inferSelect;
 export type NewTournamentRow = typeof tournaments.$inferInsert;
 export type StationRow = typeof stations.$inferSelect;

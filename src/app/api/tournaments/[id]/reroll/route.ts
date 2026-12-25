@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb, participants, tournaments } from "@/db";
+import { requireApiSession } from "@/lib/auth/server";
 import { rerollParticipantTeam } from "@/lib/tournament/draw";
 import { getTournamentSnapshot } from "@/lib/tournament/service";
 import { rerollSchema } from "@/lib/validators/tournament";
@@ -9,6 +10,9 @@ export async function POST(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireApiSession();
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { id } = await context.params;
     const body = await req.json();

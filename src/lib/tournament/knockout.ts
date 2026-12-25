@@ -26,6 +26,8 @@ export interface TieMatchInput {
   stationId: string | null;
   homeParticipantId: string | null;
   awayParticipantId: string | null;
+  homeTeam?: string | null;
+  awayTeam?: string | null;
   homeScore: number | null;
   awayScore: number | null;
   extraTimeWinnerId: string | null;

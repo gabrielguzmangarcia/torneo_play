@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { getDb, matches, participants, tournaments } from "@/db";
+import { requireApiSession } from "@/lib/auth/server";
 import {
   evaluateKnockoutTie,
   getNextKnockoutStage,
@@ -12,6 +13,9 @@ export async function PATCH(
   req: Request,
   context: { params: Promise<{ id: string; matchId: string }> }
 ) {
+  const auth = await requireApiSession();
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { id, matchId } = await context.params;
     const body = await req.json();

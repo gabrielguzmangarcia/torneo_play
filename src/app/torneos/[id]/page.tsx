@@ -1,4 +1,5 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { getServerSession } from "@/lib/auth/server";
 import { getTournamentSnapshot } from "@/lib/tournament/service";
 import { TournamentDashboard } from "@/components/tournament/tournament-dashboard";
 
@@ -9,6 +10,8 @@ export default async function TournamentPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const user = await getServerSession();
+
   const { id } = await params;
 
   const uuidRegex =
@@ -22,5 +25,20 @@ export default async function TournamentPage({
     notFound();
   }
 
-  return <TournamentDashboard initialSnapshot={snapshot} />;
+  if (snapshot.tournament.status === "DRAFT") {
+    if (user) {
+      redirect(`/nuevo?draft=${id}`);
+    }
+    if (!snapshot.tournament.isPublished) {
+      redirect(`/login?next=/torneos/${id}`);
+    }
+    redirect(`/registro/${id}`);
+  }
+
+  return (
+    <TournamentDashboard
+      initialSnapshot={snapshot}
+      isAuthenticated={Boolean(user)}
+    />
+  );
 }

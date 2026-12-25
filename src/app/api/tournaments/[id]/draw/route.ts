@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { asc, eq } from "drizzle-orm";
 import { getDb, participants, stations, tournaments } from "@/db";
+import { requireApiSession } from "@/lib/auth/server";
 import {
   performGroupOnlyDraw,
   performInitialDraw,
@@ -12,6 +13,9 @@ export async function POST(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireApiSession();
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { id } = await context.params;
     const db = getDb();

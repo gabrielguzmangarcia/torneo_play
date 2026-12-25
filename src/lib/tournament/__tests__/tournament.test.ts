@@ -15,6 +15,15 @@ import {
   generateKnockoutBracket,
 } from "../knockout";
 import { FC26_4_5_STAR_TEAMS } from "../teams";
+import {
+  computeChampionDiplomaData,
+  computePodiumDiplomas,
+} from "../diploma";
+import { sanitizeTournamentHtml } from "@/lib/sanitize-html";
+import {
+  createTournamentSchema,
+  publicRegisterParticipantSchema,
+} from "@/lib/validators/tournament";
 
 describe("Tournament Draw & Balancing", () => {
   it("distributes 15 players evenly across 3 stations with unique teams", () => {
@@ -250,5 +259,255 @@ describe("Knockout Bracket & Two-Legged Tie Evaluation", () => {
     expect(evalTied.isTiedAggregate).toBe(true);
     expect(evalTied.needsExtraTimeWinner).toBe(true);
     expect(evalTied.winnerId).toBeNull();
+  });
+
+  it("computes champion diploma data including Final match team in ON_MATCH mode", () => {
+    const finalMatch = {
+      id: "final-1",
+      tournamentId: "t-1",
+      stationId: "s-1",
+      stage: "FINAL" as const,
+      groupName: null,
+      roundNumber: 1,
+      leg: 1,
+      bracketSlot: 0,
+      homeParticipantId: "p-1",
+      awayParticipantId: "p-2",
+      homeTeam: "Real Betis",
+      awayTeam: "Villarreal",
+      homeScore: 3,
+      awayScore: 1,
+      extraTimeWinnerId: null,
+      status: "COMPLETED" as const,
+    };
+
+    const diploma = computeChampionDiplomaData({
+      tournament: {
+        id: "t-1",
+        name: "Copa FC 26 Feriado",
+        gameName: "EA SPORTS FC 26",
+        rulesHtml: "<p>Sin pausas</p>",
+        status: "COMPLETED",
+        isPublished: true,
+        matchDuration: 5,
+        twoLeggedKnockout: false,
+        teamTierType: "4_STARS",
+        teamAssignmentMode: "ON_MATCH",
+        teamPool: ["Real Betis", "Villarreal"],
+        createdByUserId: null,
+        createdAt: new Date("2026-12-25T12:00:00Z"),
+      },
+      stations: [{ id: "s-1", tournamentId: "t-1", name: "PS5", sortOrder: 0 }],
+      participants: [
+        {
+          id: "p-1",
+          tournamentId: "t-1",
+          stationId: "s-1",
+          groupName: "Grupo A",
+          playerName: "Gabriel",
+          nationalId: null,
+          assignedTeam: null,
+          rerollUsed: false,
+        },
+        {
+          id: "p-2",
+          tournamentId: "t-1",
+          stationId: "s-1",
+          groupName: "Grupo A",
+          playerName: "Carlos",
+          nationalId: null,
+          assignedTeam: null,
+          rerollUsed: false,
+        },
+      ],
+      matches: [finalMatch],
+      qualification: {
+        groups: [],
+        wildcardCandidates: [],
+        qualifiers: [],
+        targetKnockoutSize: 2,
+        directPerGroup: 2,
+        wildcardSlots: 0,
+        wildcardRankLabel: null,
+        groupSizesDiffer: false,
+        allGroupMatchesCompleted: true,
+      },
+      knockoutTies: [
+        {
+          stage: "FINAL",
+          bracketSlot: 0,
+          homeTeamId: "p-1",
+          awayTeamId: "p-2",
+          leg1: finalMatch,
+          leg2: null,
+          aggregateHome: 3,
+          aggregateAway: 1,
+          isComplete: true,
+          isTiedAggregate: false,
+          needsExtraTimeWinner: false,
+          winnerId: "p-1",
+        },
+      ],
+      championId: "p-1",
+    });
+
+    expect(diploma).not.toBeNull();
+    expect(diploma?.playerName).toBe("Gabriel");
+    expect(diploma?.teamName).toBe("Real Betis");
+    expect(diploma?.opponentSummary).toContain("Carlos");
+    expect(diploma?.opponentSummary).toContain("3 - 1");
+    expect(diploma?.matchesPlayed).toBe(1);
+    expect(diploma?.wins).toBe(1);
+    expect(diploma?.goalsScored).toBe(3);
+  });
+
+  it("generates podium diplomas for 1st, 2nd, 3rd, and 4th place", () => {
+    const semi1 = {
+      id: "sf-1",
+      tournamentId: "t-2",
+      stationId: "s-1",
+      stage: "SEMI" as const,
+      groupName: null,
+      roundNumber: 1,
+      leg: 1,
+      bracketSlot: 0,
+      homeParticipantId: "p-1",
+      awayParticipantId: "p-3",
+      homeTeam: "Chelsea",
+      awayTeam: "Napoli",
+      homeScore: 2,
+      awayScore: 1,
+      extraTimeWinnerId: null,
+      status: "COMPLETED" as const,
+    };
+    const semi2 = {
+      id: "sf-2",
+      tournamentId: "t-2",
+      stationId: "s-2",
+      stage: "SEMI" as const,
+      groupName: null,
+      roundNumber: 1,
+      leg: 1,
+      bracketSlot: 1,
+      homeParticipantId: "p-2",
+      awayParticipantId: "p-4",
+      homeTeam: "Juventus",
+      awayTeam: "AS Roma",
+      homeScore: 3,
+      awayScore: 0,
+      extraTimeWinnerId: null,
+      status: "COMPLETED" as const,
+    };
+    const finalMatch = {
+      id: "fn-1",
+      tournamentId: "t-2",
+      stationId: "s-1",
+      stage: "FINAL" as const,
+      groupName: null,
+      roundNumber: 2,
+      leg: 1,
+      bracketSlot: 0,
+      homeParticipantId: "p-1",
+      awayParticipantId: "p-2",
+      homeTeam: "Chelsea",
+      awayTeam: "Juventus",
+      homeScore: 2,
+      awayScore: 0,
+      extraTimeWinnerId: null,
+      status: "COMPLETED" as const,
+    };
+
+    const podium = computePodiumDiplomas({
+      tournament: {
+        id: "t-2",
+        name: "Copa FC 26",
+        gameName: "EA SPORTS FC 26",
+        rulesHtml: "",
+        status: "COMPLETED",
+        isPublished: true,
+        matchDuration: 5,
+        twoLeggedKnockout: false,
+        teamTierType: "4_5_STARS",
+        teamAssignmentMode: "ON_MATCH",
+        teamPool: ["Chelsea", "Juventus", "Napoli", "AS Roma"],
+        createdByUserId: null,
+        createdAt: new Date("2026-12-25T12:00:00Z"),
+      },
+      stations: [
+        { id: "s-1", tournamentId: "t-2", name: "PS5", sortOrder: 0 },
+        { id: "s-2", tournamentId: "t-2", name: "PC 1", sortOrder: 1 },
+      ],
+      participants: [
+        { id: "p-1", tournamentId: "t-2", stationId: "s-1", groupName: "Grupo A", playerName: "Mateo", nationalId: null, assignedTeam: null, rerollUsed: false },
+        { id: "p-2", tournamentId: "t-2", stationId: "s-2", groupName: "Grupo B", playerName: "Lucas", nationalId: null, assignedTeam: null, rerollUsed: false },
+        { id: "p-3", tournamentId: "t-2", stationId: "s-1", groupName: "Grupo A", playerName: "Diego", nationalId: null, assignedTeam: null, rerollUsed: false },
+        { id: "p-4", tournamentId: "t-2", stationId: "s-2", groupName: "Grupo B", playerName: "Santi", nationalId: null, assignedTeam: null, rerollUsed: false },
+      ],
+      matches: [semi1, semi2, finalMatch],
+      qualification: {
+        groups: [],
+        wildcardCandidates: [],
+        qualifiers: [],
+        targetKnockoutSize: 4,
+        directPerGroup: 2,
+        wildcardSlots: 0,
+        wildcardRankLabel: null,
+        groupSizesDiffer: false,
+        allGroupMatchesCompleted: true,
+      },
+      knockoutTies: [
+        { stage: "SEMI", bracketSlot: 0, homeTeamId: "p-1", awayTeamId: "p-3", leg1: semi1, leg2: null, aggregateHome: 2, aggregateAway: 1, isComplete: true, isTiedAggregate: false, needsExtraTimeWinner: false, winnerId: "p-1" },
+        { stage: "SEMI", bracketSlot: 1, homeTeamId: "p-2", awayTeamId: "p-4", leg1: semi2, leg2: null, aggregateHome: 3, aggregateAway: 0, isComplete: true, isTiedAggregate: false, needsExtraTimeWinner: false, winnerId: "p-2" },
+        { stage: "FINAL", bracketSlot: 0, homeTeamId: "p-1", awayTeamId: "p-2", leg1: finalMatch, leg2: null, aggregateHome: 2, aggregateAway: 0, isComplete: true, isTiedAggregate: false, needsExtraTimeWinner: false, winnerId: "p-1" },
+      ],
+      championId: "p-1",
+    });
+
+    expect(podium).toHaveLength(4);
+    expect(podium.map((p) => [p.place, p.placeTitle, p.playerName, p.teamName])).toEqual([
+      [1, "CAMPEÓN", "Mateo", "Chelsea"],
+      [2, "VICECAMPEÓN", "Lucas", "Juventus"],
+      [3, "TERCER LUGAR", "Diego", "Napoli"],
+      [4, "CUARTO LUGAR", "Santi", "AS Roma"],
+    ]);
+  });
+
+  it("sanitizes HTML rules stripping scripts and unsafe attributes", () => {
+    const clean = sanitizeTournamentHtml(
+      '<h3>Reglas</h3><script>alert(1)</script><p onclick="evil()"><b>Fair play</b></p>'
+    );
+    expect(clean).toBe("<h3>Reglas</h3><p><b>Fair play</b></p>");
+  });
+
+  it("validates participant names and unique national IDs in tournament & invite schemas", () => {
+    const dupIdResult = createTournamentSchema.safeParse({
+      name: "Copa Test",
+      gameName: "EA SPORTS FC 26",
+      rulesHtml: "",
+      matchDuration: 5,
+      twoLeggedKnockout: false,
+      isPublished: true,
+      teamTierType: "4_5_STARS",
+      teamAssignmentMode: "ON_MATCH",
+      stations: ["PS5"],
+      teamPool: ["Chelsea", "Juventus"],
+      participants: [
+        { playerName: "Carlos", nationalId: "0912345678" },
+        { playerName: "Mateo", nationalId: "0912345678" },
+      ],
+    });
+    expect(dupIdResult.success).toBe(false);
+
+    const validInvite = publicRegisterParticipantSchema.safeParse({
+      playerName: "Carlos Mendoza",
+      nationalId: "0912345678",
+    });
+    expect(validInvite.success).toBe(true);
+
+    const missingIdInvite = publicRegisterParticipantSchema.safeParse({
+      playerName: "Carlos Mendoza",
+      nationalId: "12",
+    });
+    expect(missingIdInvite.success).toBe(false);
   });
 });

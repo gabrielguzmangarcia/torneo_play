@@ -1,12 +1,60 @@
 import { NextResponse } from "next/server";
-import { getDb, participants, stations, tournaments } from "@/db";
-import { listTournaments } from "@/lib/tournament/service";
+import {
+  getDb,
+  participants,
+  stations,
+  tournaments,
+  type TeamAssignmentMode,
+  type TeamTierType,
+  type TournamentStatus,
+} from "@/db";
+import { requireApiSession } from "@/lib/auth/server";
+import { sanitizeTournamentHtml } from "@/lib/sanitize-html";
+import {
+  listTournamentsPaginated,
+  type TournamentSortField,
+} from "@/lib/tournament/service";
 import { createTournamentSchema } from "@/lib/validators/tournament";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireApiSession();
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
-    const items = await listTournaments();
-    return NextResponse.json({ tournaments: items });
+    const { searchParams } = new URL(req.url);
+    const q = searchParams.get("q") ?? undefined;
+    const status = (searchParams.get("status") ?? "ALL") as
+      | TournamentStatus
+      | "ALL";
+    const tier = (searchParams.get("tier") ?? "ALL") as TeamTierType | "ALL";
+    const mode = (searchParams.get("mode") ?? "ALL") as
+      | TeamAssignmentMode
+      | "ALL";
+    const published = (searchParams.get("published") ?? "ALL") as
+      | "ALL"
+      | "PUBLISHED"
+      | "UNPUBLISHED";
+    const sortBy = (searchParams.get("sortBy") ??
+      "createdAt") as TournamentSortField;
+    const sortDir = (searchParams.get("sortDir") === "asc"
+      ? "asc"
+      : "desc") as "asc" | "desc";
+    const page = Number(searchParams.get("page") ?? "1") || 1;
+    const pageSize = Number(searchParams.get("pageSize") ?? "10") || 10;
+
+    const result = await listTournamentsPaginated({
+      q,
+      status,
+      tier,
+      mode,
+      published,
+      sortBy,
+      sortDir,
+      page,
+      pageSize,
+    });
+
+    return NextResponse.json(result);
   } catch (error) {
     console.error("GET /api/tournaments error:", error);
     return NextResponse.json(
@@ -22,6 +70,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireApiSession();
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body = await req.json();
     const parsed = createTournamentSchema.safeParse(body);
@@ -47,12 +98,16 @@ export async function POST(req: Request) {
       .insert(tournaments)
       .values({
         name: data.name,
+        gameName: data.gameName,
+        rulesHtml: sanitizeTournamentHtml(data.rulesHtml),
         status: "DRAW",
+        isPublished: data.isPublished,
         matchDuration: data.matchDuration,
         twoLeggedKnockout: data.twoLeggedKnockout,
         teamTierType: data.teamTierType,
         teamAssignmentMode: data.teamAssignmentMode,
         teamPool: uniqueTeamPool,
+        createdByUserId: auth.user.id,
       })
       .returning();
 
@@ -67,9 +122,10 @@ export async function POST(req: Request) {
       .values(stationInserts)
       .returning();
 
-    const participantInserts = data.participants.map((playerName) => ({
+    const participantInserts = data.participants.map((p) => ({
       tournamentId: createdTournament.id,
-      playerName: playerName.trim(),
+      playerName: p.playerName.trim(),
+      nationalId: p.nationalId.trim() || null,
       rerollUsed: false,
     }));
 

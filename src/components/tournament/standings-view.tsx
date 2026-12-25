@@ -17,12 +17,14 @@ import { TeamCrest } from "./team-crest";
 
 interface StandingsViewProps {
   snapshot: TournamentSnapshot;
+  canEdit?: boolean;
   onSnapshotUpdate: (next: TournamentSnapshot) => void;
   onGoToBracket: () => void;
 }
 
 export function StandingsView({
   snapshot,
+  canEdit = true,
   onSnapshotUpdate,
   onGoToBracket,
 }: StandingsViewProps) {
@@ -54,7 +56,8 @@ export function StandingsView({
   return (
     <div className="space-y-6">
       {/* Ready for Knockout CTA */}
-      {tournament.status === "GROUP_STAGE" &&
+      {canEdit &&
+        tournament.status === "GROUP_STAGE" &&
         qualification.allGroupMatchesCompleted && (
           <Card className="border-emerald-500/50 bg-gradient-to-r from-emerald-500/15 via-slate-900 to-amber-500/10">
             <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">

@@ -2,13 +2,25 @@
 
 import { useEffect, useRef, useState } from "react";
 import confetti from "canvas-confetti";
-import { Crown, Dices, Monitor, Sparkles, Swords, Trophy } from "lucide-react";
+import {
+  Award,
+  Crown,
+  Dices,
+  Monitor,
+  Sparkles,
+  Swords,
+  Trophy,
+} from "lucide-react";
 import type {
   MatchRow,
   ParticipantRow,
   StationRow,
   TeamAssignmentMode,
 } from "@/db/schema";
+import type {
+  PodiumDiplomaData,
+  PodiumPlace,
+} from "@/lib/tournament/diploma";
 import type { TieEvaluation } from "@/lib/tournament/knockout";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -23,11 +35,15 @@ interface KnockoutBracketViewProps {
   participantsById: Map<string, ParticipantRow>;
   stationsById: Map<string, StationRow>;
   championId: string | null;
+  championTeam?: string | null;
+  podiumDiplomas?: PodiumDiplomaData[];
   allGroupMatchesCompleted: boolean;
   tournamentStatus: string;
+  canEdit?: boolean;
   onGenerateKnockout: () => void;
   onOpenScoreModal: (match: MatchRow, partnerLeg: MatchRow | null) => void;
   onAssignMatchTeams: (matchId: string) => Promise<void>;
+  onOpenDiploma?: (place?: PodiumPlace) => void;
 }
 
 const STAGE_TITLES = {
@@ -43,11 +59,15 @@ export function KnockoutBracketView({
   participantsById,
   stationsById,
   championId,
+  championTeam = null,
+  podiumDiplomas = [],
   allGroupMatchesCompleted,
   tournamentStatus,
+  canEdit = true,
   onGenerateKnockout,
   onOpenScoreModal,
   onAssignMatchTeams,
+  onOpenDiploma,
 }: KnockoutBracketViewProps) {
   const celebratedRef = useRef<string | null>(null);
   const champion = championId ? participantsById.get(championId) : null;
@@ -80,12 +100,14 @@ export function KnockoutBracketView({
                 : "Completa todos los partidos de la fase de grupos para desbloquear y sembrar las llaves eliminatorias."}
             </p>
           </div>
-          {allGroupMatchesCompleted && tournamentStatus === "GROUP_STAGE" && (
-            <Button type="button" size="lg" onClick={onGenerateKnockout}>
-              <Sparkles className="h-4 w-4" />
-              Generar Fase Final
-            </Button>
-          )}
+          {canEdit &&
+            allGroupMatchesCompleted &&
+            tournamentStatus === "GROUP_STAGE" && (
+              <Button type="button" size="lg" onClick={onGenerateKnockout}>
+                <Sparkles className="h-4 w-4" />
+                Generar Fase Final
+              </Button>
+            )}
         </CardContent>
       </Card>
     );
@@ -113,12 +135,54 @@ export function KnockoutBracketView({
                   {champion.playerName}
                 </div>
                 <div className="text-sm font-semibold text-emerald-300">
-                  {champion.assignedTeam}
+                  {championTeam ?? champion.assignedTeam ?? "Campeón"}
                 </div>
               </div>
             </div>
-            <TeamCrest teamName={champion.assignedTeam} size="lg" />
+
+            <div className="flex flex-wrap items-center gap-3">
+              {(championTeam ?? champion.assignedTeam) && (
+                <TeamCrest
+                  teamName={championTeam ?? champion.assignedTeam}
+                  size="lg"
+                />
+              )}
+              {onOpenDiploma && (
+                <Button
+                  type="button"
+                  variant="gold"
+                  size="lg"
+                  onClick={() => onOpenDiploma(1)}
+                >
+                  <Award className="h-5 w-5" />
+                  Ver Diplomas / PDF
+                </Button>
+              )}
+            </div>
           </CardContent>
+
+          {podiumDiplomas.length > 1 && onOpenDiploma && (
+            <div className="grid grid-cols-2 gap-2 border-t border-amber-400/25 bg-slate-950/60 px-6 py-3 sm:grid-cols-4">
+              {podiumDiplomas.map((item) => (
+                <button
+                  key={item.place}
+                  type="button"
+                  onClick={() => onOpenDiploma(item.place)}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-2 text-left text-xs transition-colors hover:border-amber-400/60 hover:bg-slate-900 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-amber-300">
+                      {item.placeBadge} • {item.placeTitle}
+                    </div>
+                    <div className="truncate font-semibold text-white">
+                      {item.playerName}
+                    </div>
+                  </div>
+                  <Award className="h-4 w-4 shrink-0 text-emerald-400" />
+                </button>
+              ))}
+            </div>
+          )}
         </Card>
       )}
 
@@ -156,6 +220,7 @@ export function KnockoutBracketView({
                     tie={tie}
                     twoLeggedKnockout={twoLeggedKnockout}
                     teamAssignmentMode={teamAssignmentMode}
+                    canEdit={canEdit}
                     participantsById={participantsById}
                     stationsById={stationsById}
                     onOpenScoreModal={onOpenScoreModal}
@@ -175,6 +240,7 @@ function TieCard({
   tie,
   twoLeggedKnockout,
   teamAssignmentMode,
+  canEdit,
   participantsById,
   stationsById,
   onOpenScoreModal,
@@ -183,6 +249,7 @@ function TieCard({
   tie: TieEvaluation;
   twoLeggedKnockout: boolean;
   teamAssignmentMode: TeamAssignmentMode;
+  canEdit: boolean;
   participantsById: Map<string, ParticipantRow>;
   stationsById: Map<string, StationRow>;
   onOpenScoreModal: (match: MatchRow, partnerLeg: MatchRow | null) => void;
@@ -297,7 +364,8 @@ function TieCard({
         {/* Leg Actions */}
         {readyToPlay && leg1AsMatch && (
           <div className="space-y-2 pt-1">
-            {teamAssignmentMode === "ON_MATCH" &&
+            {canEdit &&
+              teamAssignmentMode === "ON_MATCH" &&
               leg1AsMatch.status !== "COMPLETED" &&
               (!leg1AsMatch.homeTeam || !leg1AsMatch.awayTeam) && (
                 <Button
@@ -320,7 +388,8 @@ function TieCard({
                 </Button>
               )}
 
-            {teamAssignmentMode === "ON_MATCH" &&
+            {canEdit &&
+              teamAssignmentMode === "ON_MATCH" &&
               twoLeggedKnockout &&
               leg2AsMatch &&
               leg1AsMatch.status === "COMPLETED" &&
@@ -344,39 +413,58 @@ function TieCard({
                 </Button>
               )}
 
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant={leg1AsMatch.status === "COMPLETED" ? "outline" : "default"}
-                size="sm"
-                className="flex-1"
-                onClick={() => onOpenScoreModal(leg1AsMatch, leg2AsMatch)}
-              >
-                {twoLeggedKnockout ? "Ida" : "Marcador"}
-                {leg1AsMatch.status === "COMPLETED" &&
-                  ` (${leg1AsMatch.homeScore}-${leg1AsMatch.awayScore})`}
-              </Button>
-
-              {twoLeggedKnockout && leg2AsMatch && (
+            {canEdit ? (
+              <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
-                  variant={
-                    leg2AsMatch.status === "COMPLETED"
-                      ? "outline"
-                      : leg1AsMatch.status === "COMPLETED"
-                        ? "default"
-                        : "secondary"
-                  }
+                  variant={leg1AsMatch.status === "COMPLETED" ? "outline" : "default"}
                   size="sm"
                   className="flex-1"
-                  onClick={() => onOpenScoreModal(leg2AsMatch, leg1AsMatch)}
+                  onClick={() => onOpenScoreModal(leg1AsMatch, leg2AsMatch)}
                 >
-                  Vuelta
-                  {leg2AsMatch.status === "COMPLETED" &&
-                    ` (${leg2AsMatch.homeScore}-${leg2AsMatch.awayScore})`}
+                  {twoLeggedKnockout ? "Ida" : "Marcador"}
+                  {leg1AsMatch.status === "COMPLETED" &&
+                    ` (${leg1AsMatch.homeScore}-${leg1AsMatch.awayScore})`}
                 </Button>
-              )}
-            </div>
+
+                {twoLeggedKnockout && leg2AsMatch && (
+                  <Button
+                    type="button"
+                    variant={
+                      leg2AsMatch.status === "COMPLETED"
+                        ? "outline"
+                        : leg1AsMatch.status === "COMPLETED"
+                          ? "default"
+                          : "secondary"
+                    }
+                    size="sm"
+                    className="flex-1"
+                    onClick={() => onOpenScoreModal(leg2AsMatch, leg1AsMatch)}
+                  >
+                    Vuelta
+                    {leg2AsMatch.status === "COMPLETED" &&
+                      ` (${leg2AsMatch.homeScore}-${leg2AsMatch.awayScore})`}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2 text-[11px] font-mono text-slate-300">
+                <span className="flex-1 rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-center">
+                  {twoLeggedKnockout ? "Ida: " : "Partido: "}
+                  {leg1AsMatch.status === "COMPLETED"
+                    ? `${leg1AsMatch.homeScore} - ${leg1AsMatch.awayScore}`
+                    : "Pendiente"}
+                </span>
+                {twoLeggedKnockout && leg2AsMatch && (
+                  <span className="flex-1 rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-center">
+                    Vuelta:{" "}
+                    {leg2AsMatch.status === "COMPLETED"
+                      ? `${leg2AsMatch.homeScore} - ${leg2AsMatch.awayScore}`
+                      : "Pendiente"}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         )}
       </CardContent>

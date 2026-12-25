@@ -5,17 +5,25 @@ import { useRouter } from "next/navigation";
 import {
   Check,
   Clock,
+  Copy,
+  CreditCard,
+  ExternalLink,
   Gamepad2,
+  Globe,
+  Lock,
   Monitor,
   Plus,
+  RefreshCw,
   Shield,
   Sparkles,
   Swords,
   Trash2,
+  UserPlus,
   Users,
   Wand2,
 } from "lucide-react";
 import type { TeamAssignmentMode, TeamTierType } from "@/db/schema";
+import type { TournamentDraftData } from "@/lib/tournament/service";
 import {
   ALL_PRELOADED_TEAMS,
   FC26_4_5_STAR_TEAMS,
@@ -32,10 +40,31 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { RichHtmlEditor } from "@/components/ui/rich-html-editor";
+import {
+  RegisterParticipantForm,
+  type RegisteredParticipantResult,
+} from "./register-participant-form";
 import { TeamCrest } from "./team-crest";
+
+interface PlayerDraftEntry {
+  playerName: string;
+  nationalId: string;
+}
+
+function normalizeNationalId(value: string) {
+  return value.trim().replace(/[\s-]+/g, "").toLowerCase();
+}
 
 const DEFAULT_STATIONS = [
   "Estación 1: PS5",
@@ -43,30 +72,75 @@ const DEFAULT_STATIONS = [
   "Estación 3: PC Steam 2",
 ];
 
-export function CreateTournamentWizard() {
+export function CreateTournamentWizard({
+  initialDraft = null,
+}: {
+  initialDraft?: TournamentDraftData | null;
+}) {
   const router = useRouter();
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [draftId, setDraftId] = useState<string | null>(
+    initialDraft?.id ?? null
+  );
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [draftSavedNotice, setDraftSavedNotice] = useState<string | null>(null);
 
   // Step 1: General & Stations
-  const [name, setName] = useState("Copa FC 26 — Noche Presencial");
-  const [matchDuration, setMatchDuration] = useState(5);
-  const [twoLeggedKnockout, setTwoLeggedKnockout] = useState(true);
-  const [stations, setStations] = useState<string[]>(DEFAULT_STATIONS);
+  const [name, setName] = useState(
+    initialDraft?.name ?? "Copa FC 26 — Noche Presencial"
+  );
+  const [gameName, setGameName] = useState(
+    initialDraft?.gameName ?? "EA SPORTS FC 26"
+  );
+  const [rulesHtml, setRulesHtml] = useState(
+    initialDraft?.rulesHtml ??
+      "<h3>Reglas Generales</h3><ul><li>Duración estándar sin pausa excesiva.</li><li>Empate en fase final se define por tiempo extra y penales.</li></ul>"
+  );
+  const [matchDuration, setMatchDuration] = useState(
+    initialDraft?.matchDuration ?? 5
+  );
+  const [twoLeggedKnockout, setTwoLeggedKnockout] = useState(
+    initialDraft?.twoLeggedKnockout ?? true
+  );
+  const [isPublished, setIsPublished] = useState(
+    initialDraft?.isPublished ?? false
+  );
+  const [stations, setStations] = useState<string[]>(
+    initialDraft?.stations && initialDraft.stations.length > 0
+      ? initialDraft.stations
+      : DEFAULT_STATIONS
+  );
 
   // Step 2: Participants
-  const [playerCount, setPlayerCount] = useState(15);
-  const [players, setPlayers] = useState<string[]>(() =>
-    Array.from({ length: 15 }, () => "")
-  );
+  const initialPlayersList: PlayerDraftEntry[] =
+    initialDraft?.participants && initialDraft.participants.length > 0
+      ? initialDraft.participants
+      : Array.from({ length: 15 }, () => ({
+          playerName: "",
+          nationalId: "",
+        }));
+  const [playerCount, setPlayerCount] = useState(initialPlayersList.length);
+  const [players, setPlayers] = useState<PlayerDraftEntry[]>(initialPlayersList);
   const [bulkInputOpen, setBulkInputOpen] = useState(false);
   const [bulkText, setBulkText] = useState("");
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [copiedInviteLink, setCopiedInviteLink] = useState(false);
+  const [syncingParticipants, setSyncingParticipants] = useState(false);
+  const [publishingForInvite, setPublishingForInvite] = useState(false);
+  const [serverRegisteredCount, setServerRegisteredCount] = useState(
+    initialDraft?.participants?.length ?? 0
+  );
 
   // Step 3: Team Pool
-  const [teamTierType, setTeamTierType] = useState<TeamTierType>("4_5_STARS");
+  const [teamTierType, setTeamTierType] = useState<TeamTierType>(
+    initialDraft?.teamTierType ?? "4_5_STARS"
+  );
   const [teamAssignmentMode, setTeamAssignmentMode] =
-    useState<TeamAssignmentMode>("ON_MATCH");
+    useState<TeamAssignmentMode>(initialDraft?.teamAssignmentMode ?? "ON_MATCH");
   const [selectedTeams, setSelectedTeams] = useState<string[]>(() =>
-    FC26_4_5_STAR_TEAMS.map((t) => t.name)
+    initialDraft?.teamPool && initialDraft.teamPool.length > 0
+      ? initialDraft.teamPool
+      : FC26_4_5_STAR_TEAMS.map((t) => t.name)
   );
   const [customTeamName, setCustomTeamName] = useState("");
 
@@ -81,7 +155,10 @@ export function CreateTournamentWizard() {
       if (clamped > prev.length) {
         return [
           ...prev,
-          ...Array.from({ length: clamped - prev.length }, () => ""),
+          ...Array.from({ length: clamped - prev.length }, () => ({
+            playerName: "",
+            nationalId: "",
+          })),
         ];
       }
       return prev.slice(0, clamped);
@@ -89,14 +166,34 @@ export function CreateTournamentWizard() {
   };
 
   const handleApplyBulkPlayers = () => {
-    const parsed = bulkText
-      .split(/[\n,;]+/)
+    const rawLines = bulkText
+      .split(/\n+/)
       .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 32);
+      .filter(Boolean);
+
+    let parsed: PlayerDraftEntry[] = [];
+    if (rawLines.length === 1 && rawLines[0].includes(",") && !rawLines[0].includes("|")) {
+      parsed = rawLines[0]
+        .split(/[,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((playerName) => ({ playerName, nationalId: "" }));
+    } else {
+      parsed = rawLines.map((line) => {
+        const parts = line.split(/[,;|\t]+/).map((p) => p.trim());
+        return {
+          playerName: parts[0] ?? "",
+          nationalId: parts[1] ?? "",
+        };
+      });
+    }
+
+    parsed = parsed.filter((p) => p.playerName).slice(0, 32);
 
     if (parsed.length < 2) {
-      setError("Pega al menos 2 nombres separados por salto de línea o coma.");
+      setError(
+        "Pega al menos 2 participantes (formato: Nombre, Cédula uno por línea)."
+      );
       return;
     }
 
@@ -109,8 +206,145 @@ export function CreateTournamentWizard() {
 
   const handleAutofillEmptyPlayers = () => {
     setPlayers((prev) =>
-      prev.map((val, idx) => (val.trim() ? val : `Jugador ${idx + 1}`))
+      prev.map((entry, idx) => ({
+        playerName: entry.playerName.trim()
+          ? entry.playerName
+          : `Jugador ${idx + 1}`,
+        nationalId: entry.nationalId.trim()
+          ? entry.nationalId
+          : String(900000000 + idx + 1).padStart(10, "0"),
+      }))
     );
+  };
+
+  const mergeServerParticipants = (
+    incoming: RegisteredParticipantResult[]
+  ) => {
+    if (incoming.length === 0) return;
+
+    setPlayers((prev) => {
+      const next = prev.map((p) => ({ ...p }));
+      const existingNames = new Set(
+        next
+          .map((p) => p.playerName.trim().toLowerCase())
+          .filter(Boolean)
+      );
+      const existingIds = new Set(
+        next
+          .map((p) => normalizeNationalId(p.nationalId))
+          .filter(Boolean)
+      );
+
+      for (const item of incoming) {
+        const cleanName = item.playerName.trim();
+        const cleanId = item.nationalId.trim();
+        const normName = cleanName.toLowerCase();
+        const normId = normalizeNationalId(cleanId);
+
+        if (
+          existingNames.has(normName) ||
+          (normId && existingIds.has(normId))
+        ) {
+          continue;
+        }
+
+        const blankIndex = next.findIndex(
+          (p) => !p.playerName.trim() && !p.nationalId.trim()
+        );
+        if (blankIndex >= 0) {
+          next[blankIndex] = { playerName: cleanName, nationalId: cleanId };
+        } else if (next.length < 32) {
+          next.push({ playerName: cleanName, nationalId: cleanId });
+        }
+
+        existingNames.add(normName);
+        if (normId) existingIds.add(normId);
+      }
+
+      setPlayerCount(next.length);
+      return next;
+    });
+  };
+
+  const fetchServerParticipants = async (targetTournamentId: string) => {
+    setSyncingParticipants(true);
+    try {
+      const res = await fetch(
+        `/api/tournaments/${targetTournamentId}/register-participant`,
+        { cache: "no-store" }
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      setServerRegisteredCount(Number(data.participantCount ?? 0));
+      if (Array.isArray(data.participants)) {
+        mergeServerParticipants(data.participants);
+      }
+    } finally {
+      setSyncingParticipants(false);
+    }
+  };
+
+  const handleOpenInviteModal = async () => {
+    setError(null);
+    let currentId = draftId;
+    if (!currentId) {
+      if (!validateStep(2)) return;
+      setSavingDraft(true);
+      try {
+        currentId = await persistDraft({
+          includeParticipants: false,
+          finalizeToDraw: false,
+        });
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "No se pudo preparar el torneo para invitar participantes."
+        );
+        return;
+      } finally {
+        setSavingDraft(false);
+      }
+    }
+
+    setInviteModalOpen(true);
+    if (currentId) {
+      void fetchServerParticipants(currentId);
+    }
+  };
+
+  const handlePublishNowForInvite = async () => {
+    if (!draftId) return;
+    setPublishingForInvite(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/tournaments/${draftId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isPublished: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "No se pudo publicar el torneo.");
+      }
+      setIsPublished(true);
+      setDraftSavedNotice("Torneo publicado para inscripciones");
+      setTimeout(() => setDraftSavedNotice(null), 2500);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Error al publicar el torneo."
+      );
+    } finally {
+      setPublishingForInvite(false);
+    }
+  };
+
+  const handleCopyInviteLink = async () => {
+    if (!draftId || typeof window === "undefined") return;
+    const url = `${window.location.origin}/registro/${draftId}`;
+    await navigator.clipboard.writeText(url);
+    setCopiedInviteLink(true);
+    setTimeout(() => setCopiedInviteLink(false), 2000);
   };
 
   const handleAddStation = () => {
@@ -174,26 +408,133 @@ export function CreateTournamentWizard() {
         setError("Ingresa un nombre válido para el torneo.");
         return false;
       }
+      if (!gameName.trim()) {
+        setError("Ingresa el nombre del juego.");
+        return false;
+      }
       if (stations.some((s) => !s.trim())) {
         setError("Todas las estaciones deben tener nombre.");
         return false;
       }
     }
     if (targetStep >= 3) {
-      const cleaned = players.map((p) => p.trim());
-      if (cleaned.some((p) => !p)) {
+      const cleaned = players.map((p) => ({
+        playerName: p.playerName.trim(),
+        nationalId: p.nationalId.trim(),
+      }));
+      if (cleaned.some((p) => !p.playerName)) {
         setError(
           "Completa todos los nombres de los jugadores (o usa Autocompletar)."
         );
         return false;
       }
-      const unique = new Set(cleaned.map((p) => p.toLowerCase()));
-      if (unique.size !== cleaned.length) {
+      if (cleaned.some((p) => !p.nationalId)) {
+        setError(
+          "Completa el número de cédula de todos los participantes (o usa Autocompletar)."
+        );
+        return false;
+      }
+      const uniqueNames = new Set(
+        cleaned.map((p) => p.playerName.toLowerCase())
+      );
+      if (uniqueNames.size !== cleaned.length) {
         setError("Hay nombres de jugadores repetidos. Cada uno debe ser único.");
+        return false;
+      }
+      const uniqueIds = new Set(
+        cleaned.map((p) => normalizeNationalId(p.nationalId))
+      );
+      if (uniqueIds.size !== cleaned.length) {
+        setError(
+          "Hay números de cédula repetidos. Cada participante debe tener una cédula única."
+        );
         return false;
       }
     }
     return true;
+  };
+
+  const persistDraft = async (opts: {
+    includeParticipants?: boolean;
+    finalizeToDraw?: boolean;
+  }): Promise<string> => {
+    const payload = {
+      name: name.trim(),
+      gameName: gameName.trim(),
+      rulesHtml,
+      matchDuration,
+      twoLeggedKnockout,
+      isPublished,
+      teamTierType,
+      teamAssignmentMode,
+      teamPool: selectedTeams,
+      stations: stations.map((s) => s.trim()),
+      ...(opts.includeParticipants
+        ? {
+            participants: players.map((p) => ({
+              playerName: p.playerName.trim(),
+              nationalId: p.nationalId.trim(),
+            })),
+          }
+        : {}),
+      ...(opts.finalizeToDraw ? { finalizeToDraw: true } : {}),
+    };
+
+    const url = draftId
+      ? `/api/tournaments/${draftId}/draft`
+      : "/api/tournaments/draft";
+    const method = draftId ? "PATCH" : "POST";
+
+    const res = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || "No se pudo guardar el borrador.");
+    }
+
+    const savedId = data.tournament.id as string;
+    setDraftId(savedId);
+    if (!opts.finalizeToDraw) {
+      setDraftSavedNotice("Borrador guardado");
+      setTimeout(() => setDraftSavedNotice(null), 2500);
+    }
+    return savedId;
+  };
+
+  const handleGoToStep2 = async () => {
+    if (!validateStep(2)) return;
+    setSavingDraft(true);
+    setError(null);
+    try {
+      await persistDraft({ includeParticipants: false, finalizeToDraw: false });
+      setStep(2);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Error al guardar el borrador."
+      );
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const handleGoToStep3 = async () => {
+    if (!validateStep(3)) return;
+    setSavingDraft(true);
+    setError(null);
+    try {
+      await persistDraft({ includeParticipants: true, finalizeToDraw: false });
+      setStep(3);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Error al guardar participantes."
+      );
+    } finally {
+      setSavingDraft(false);
+    }
   };
 
   const handleSubmit = async () => {
@@ -209,16 +550,31 @@ export function CreateTournamentWizard() {
     setError(null);
 
     try {
+      if (draftId) {
+        const finalizedId = await persistDraft({
+          includeParticipants: true,
+          finalizeToDraw: true,
+        });
+        router.push(`/torneos/${finalizedId}`);
+        return;
+      }
+
       const res = await fetch("/api/tournaments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
+          gameName: gameName.trim(),
+          rulesHtml,
           matchDuration,
           twoLeggedKnockout,
+          isPublished,
           teamTierType,
           teamAssignmentMode,
-          participants: players.map((p) => p.trim()),
+          participants: players.map((p) => ({
+            playerName: p.playerName.trim(),
+            nationalId: p.nationalId.trim(),
+          })),
           stations: stations.map((s) => s.trim()),
           teamPool: selectedTeams,
         }),
@@ -281,6 +637,17 @@ export function CreateTournamentWizard() {
         })}
       </div>
 
+      {draftSavedNotice && (
+        <div className="flex items-center justify-between rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-emerald-300">
+          <span>{draftSavedNotice} en Neon PostgreSQL</span>
+          {draftId && (
+            <span className="font-mono text-[10px] text-emerald-400/80">
+              ID: {draftId.slice(0, 8)}
+            </span>
+          )}
+        </div>
+      )}
+
       {error && (
         <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-300">
           {error}
@@ -301,7 +668,7 @@ export function CreateTournamentWizard() {
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="grid gap-5 sm:grid-cols-2">
-              <div className="space-y-2 sm:col-span-2">
+              <div className="space-y-2">
                 <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                   Nombre del Torneo
                 </label>
@@ -309,6 +676,28 @@ export function CreateTournamentWizard() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Ej: Copa Champions Viernes Night"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Nombre del Juego
+                </label>
+                <Input
+                  value={gameName}
+                  onChange={(e) => setGameName(e.target.value)}
+                  placeholder="Ej: EA SPORTS FC 26, eFootball..."
+                />
+              </div>
+
+              <div className="space-y-2 sm:col-span-2">
+                <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Reglas del Juego / Torneo (HTML)
+                </label>
+                <RichHtmlEditor
+                  value={rulesHtml}
+                  onChange={setRulesHtml}
+                  placeholder="Escribe las reglas del torneo (formato HTML enriquecido)..."
                 />
               </div>
 
@@ -413,15 +802,35 @@ export function CreateTournamentWizard() {
               </div>
             </div>
 
+            <div className="space-y-3 border-t border-slate-800/80 pt-5">
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-4 transition-colors hover:bg-emerald-500/10">
+                <input
+                  type="checkbox"
+                  checked={isPublished}
+                  onChange={(e) => setIsPublished(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-emerald-500 cursor-pointer"
+                />
+                <div className="space-y-0.5">
+                  <div className="text-sm font-bold text-white">
+                    Publicar evento en la página inicial
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    Si se marca, este torneo aparecerá públicamente en la pantalla de inicio para que cualquiera vea marcadores, tablas y estadísticas sin iniciar sesión. Si no, quedará guardado como borrador oculto.
+                  </p>
+                </div>
+              </label>
+            </div>
+
             <div className="flex justify-end pt-2">
               <Button
                 type="button"
                 size="lg"
-                onClick={() => {
-                  if (validateStep(2)) setStep(2);
-                }}
+                disabled={savingDraft}
+                onClick={handleGoToStep2}
               >
-                Siguiente: Participantes
+                {savingDraft
+                  ? "Guardando borrador..."
+                  : "Siguiente: Participantes"}
               </Button>
             </div>
           </CardContent>
@@ -524,13 +933,13 @@ export function CreateTournamentWizard() {
             {bulkInputOpen && (
               <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-4">
                 <p className="text-xs text-emerald-200">
-                  Pega los nombres (uno por línea o separados por comas):
+                  Pega los participantes (uno por línea, opcionalmente con cédula: Nombre, Cédula):
                 </p>
                 <textarea
                   rows={4}
                   value={bulkText}
                   onChange={(e) => setBulkText(e.target.value)}
-                  placeholder={"Carlos\nMateo\nLucía\nSanti..."}
+                  placeholder={"Carlos Mendoza, 0912345678\nMateo López, 0987654321\nLucía Pérez, 1712345678"}
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
                 <div className="flex justify-end gap-2">
@@ -553,27 +962,54 @@ export function CreateTournamentWizard() {
               </div>
             )}
 
-            <div className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-3">
+            <div className="grid gap-3 md:grid-cols-2">
               {players.map((player, idx) => (
-                <div key={idx} className="relative">
-                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs font-bold text-slate-500">
-                    #{idx + 1}
-                  </span>
-                  <Input
-                    value={player}
-                    onChange={(e) => {
-                      const copy = [...players];
-                      copy[idx] = e.target.value;
-                      setPlayers(copy);
-                    }}
-                    placeholder={`Jugador ${idx + 1}`}
-                    className="pl-10"
-                  />
+                <div
+                  key={idx}
+                  className="rounded-xl border border-slate-800 bg-slate-950/50 p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-bold text-emerald-400">
+                      Participante #{idx + 1}
+                    </span>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-[1fr_170px]">
+                    <Input
+                      value={player.playerName}
+                      onChange={(e) => {
+                        const copy = [...players];
+                        copy[idx] = {
+                          ...copy[idx],
+                          playerName: e.target.value,
+                        };
+                        setPlayers(copy);
+                      }}
+                      placeholder={`Nombres (Jugador ${idx + 1})`}
+                      maxLength={60}
+                    />
+                    <div className="relative">
+                      <CreditCard className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                      <Input
+                        value={player.nationalId}
+                        onChange={(e) => {
+                          const copy = [...players];
+                          copy[idx] = {
+                            ...copy[idx],
+                            nationalId: e.target.value,
+                          };
+                          setPlayers(copy);
+                        }}
+                        placeholder="Nro. de cédula"
+                        maxLength={30}
+                        className="pl-8 font-mono text-xs"
+                      />
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
 
-            <div className="flex items-center justify-between pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <Button
                 type="button"
                 variant="outline"
@@ -581,15 +1017,28 @@ export function CreateTournamentWizard() {
               >
                 Atrás
               </Button>
-              <Button
-                type="button"
-                size="lg"
-                onClick={() => {
-                  if (validateStep(3)) setStep(3);
-                }}
-              >
-                Siguiente: Bombo de Equipos
-              </Button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  disabled={savingDraft}
+                  onClick={handleOpenInviteModal}
+                >
+                  <UserPlus className="h-4 w-4 text-emerald-400" />
+                  Invitar a participantes
+                </Button>
+                <Button
+                  type="button"
+                  size="lg"
+                  disabled={savingDraft}
+                  onClick={handleGoToStep3}
+                >
+                  {savingDraft
+                    ? "Guardando borrador..."
+                    : "Siguiente: Bombo de Equipos"}
+                </Button>
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -821,6 +1270,18 @@ export function CreateTournamentWizard() {
               </div>
             )}
 
+            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs text-slate-200 hover:border-emerald-500/40">
+              <input
+                type="checkbox"
+                checked={isPublished}
+                onChange={(e) => setIsPublished(e.target.checked)}
+                className="h-4 w-4 accent-emerald-500 cursor-pointer"
+              />
+              <span>
+                <strong>Publicar evento en la página inicial</strong> (visible para espectadores sin login)
+              </span>
+            </label>
+
             <div className="flex items-center justify-between pt-2">
               <Button
                 type="button"
@@ -845,6 +1306,129 @@ export function CreateTournamentWizard() {
           </CardContent>
         </Card>
       )}
+
+      <Dialog open={inviteModalOpen} onOpenChange={setInviteModalOpen}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <UserPlus className="h-5 w-5 text-emerald-400" />
+              Invitar a Participantes
+            </DialogTitle>
+            <DialogDescription>
+              Formulario corto de inscripción vinculado al torneo{" "}
+              <strong className="text-slate-200">{name}</strong>.
+            </DialogDescription>
+          </DialogHeader>
+
+          {draftId && (
+            <div className="space-y-4">
+              {!isPublished ? (
+                <div className="space-y-3 rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-sm text-amber-100">
+                  <div className="flex items-start gap-2.5">
+                    <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                    <div className="space-y-1">
+                      <p className="font-bold text-white">
+                        El torneo aún no está publicado
+                      </p>
+                      <p className="text-xs text-amber-200/90 leading-relaxed">
+                        Para que los jugadores puedan registrarse como
+                        participantes (mediante este formulario o el enlace
+                        público), primero debes publicar el evento.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handlePublishNowForInvite}
+                    disabled={publishingForInvite}
+                    className="w-full"
+                  >
+                    <Globe className="h-4 w-4" />
+                    {publishingForInvite
+                      ? "Publicando evento..."
+                      : "Publicar evento ahora para habilitar registro"}
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <div className="rounded-xl border border-emerald-500/25 bg-slate-950/70 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                        Enlace público de inscripción
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => fetchServerParticipants(draftId)}
+                        disabled={syncingParticipants}
+                        className="h-7 px-2 text-xs"
+                      >
+                        <RefreshCw
+                          className={cn(
+                            "h-3.5 w-3.5",
+                            syncingParticipants && "animate-spin"
+                          )}
+                        />
+                        Sincronizar inscritos
+                      </Button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        readOnly
+                        value={
+                          typeof window !== "undefined"
+                            ? `${window.location.origin}/registro/${draftId}`
+                            : `/registro/${draftId}`
+                        }
+                        className="h-9 font-mono text-xs text-slate-300"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleCopyInviteLink}
+                      >
+                        {copiedInviteLink ? (
+                          <Check className="h-4 w-4 text-emerald-400" />
+                        ) : (
+                          <Copy className="h-4 w-4" />
+                        )}
+                      </Button>
+                      <Button asChild variant="outline" size="sm">
+                        <a
+                          href={`/registro/${draftId}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Abrir formulario en nueva pestaña"
+                        >
+                          <ExternalLink className="h-4 w-4" />
+                        </a>
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+                    <RegisterParticipantForm
+                      tournamentId={draftId}
+                      tournamentName={name}
+                      isPublished={isPublished}
+                      status="DRAFT"
+                      initialCount={serverRegisteredCount}
+                      compact
+                      onRegistered={(participant, nextCount) => {
+                        setServerRegisteredCount(nextCount);
+                        mergeServerParticipants([participant]);
+                      }}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

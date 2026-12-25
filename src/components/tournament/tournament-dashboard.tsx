@@ -4,8 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  Award,
+  BookOpen,
   Check,
   Clock,
+  Eye,
+  EyeOff,
+  Gamepad2,
+  LogIn,
   Monitor,
   Radio,
   RefreshCw,
@@ -15,24 +21,39 @@ import {
   Tv,
 } from "lucide-react";
 import type { MatchRow } from "@/db/schema";
+import { sanitizeTournamentHtml } from "@/lib/sanitize-html";
 import type { TournamentSnapshot } from "@/lib/tournament/service";
+import {
+  computePodiumDiplomas,
+  type PodiumPlace,
+} from "@/lib/tournament/diploma";
 import { TIER_LABELS } from "@/lib/tournament/teams";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DrawCeremony } from "./draw-ceremony";
 import { LiveStationsView } from "./live-stations-view";
 import { StandingsView } from "./standings-view";
 import { KnockoutBracketView } from "./knockout-bracket-view";
 import { ScoreModal } from "./score-modal";
+import { ChampionDiplomaModal } from "./champion-diploma-modal";
 
 interface TournamentDashboardProps {
   initialSnapshot: TournamentSnapshot;
+  isAuthenticated: boolean;
 }
 
 export function TournamentDashboard({
   initialSnapshot,
+  isAuthenticated,
 }: TournamentDashboardProps) {
   const [snapshot, setSnapshot] = useState<TournamentSnapshot>(initialSnapshot);
   const [activeTab, setActiveTab] = useState<string>(() =>
@@ -48,6 +69,47 @@ export function TournamentDashboard({
   // Score modal state
   const [editingMatch, setEditingMatch] = useState<MatchRow | null>(null);
   const [partnerLegMatch, setPartnerLegMatch] = useState<MatchRow | null>(null);
+  const [diplomaOpen, setDiplomaOpen] = useState(false);
+  const [diplomaPlace, setDiplomaPlace] = useState<PodiumPlace>(1);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [togglingPublish, setTogglingPublish] = useState(false);
+
+  const handleTogglePublish = async () => {
+    if (!isAuthenticated) return;
+    setTogglingPublish(true);
+    try {
+      const nextPub = !snapshot.tournament.isPublished;
+      const res = await fetch(`/api/tournaments/${snapshot.tournament.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isPublished: nextPub }),
+      });
+      if (res.ok) {
+        setSnapshot((prev) => ({
+          ...prev,
+          tournament: { ...prev.tournament, isPublished: nextPub },
+        }));
+      }
+    } finally {
+      setTogglingPublish(false);
+    }
+  };
+
+  const sanitizedRulesHtml = useMemo(
+    () => sanitizeTournamentHtml(snapshot.tournament.rulesHtml ?? ""),
+    [snapshot.tournament.rulesHtml]
+  );
+
+  const podiumDiplomas = useMemo(
+    () => computePodiumDiplomas(snapshot),
+    [snapshot]
+  );
+  const championDiploma = podiumDiplomas.find((d) => d.place === 1) ?? null;
+
+  const handleOpenDiploma = (place: PodiumPlace = 1) => {
+    setDiplomaPlace(place);
+    setDiplomaOpen(true);
+  };
 
   const participantsById = useMemo(
     () => new Map(snapshot.participants.map((p) => [p.id, p])),
@@ -117,6 +179,7 @@ export function TournamentDashboard({
   };
 
   const handleOpenScoreModal = (match: MatchRow, partnerLeg: MatchRow | null = null) => {
+    if (!isAuthenticated) return;
     if (match.stage !== "GROUP" && !partnerLeg && snapshot.tournament.twoLeggedKnockout) {
       const foundPartner =
         snapshot.matches.find(
@@ -161,6 +224,18 @@ export function TournamentDashboard({
     );
   };
 
+  const handleSimulateStage = async () => {
+    const res = await fetch(
+      `/api/tournaments/${snapshot.tournament.id}/simulate`,
+      { method: "POST" }
+    );
+    const data: TournamentSnapshot & { error?: string } = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || "No se pudieron simular los partidos.");
+    }
+    setSnapshot(data);
+  };
+
   const handleCopyShareLink = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -173,6 +248,8 @@ export function TournamentDashboard({
 
   const statusBadge = (() => {
     switch (snapshot.tournament.status) {
+      case "DRAFT":
+        return <Badge variant="muted">Borrador</Badge>;
       case "DRAW":
         return <Badge variant="gold">En Sorteo</Badge>;
       case "GROUP_STAGE":
@@ -222,6 +299,10 @@ export function TournamentDashboard({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 {statusBadge}
+                <Badge variant="default">
+                  <Gamepad2 className="h-3 w-3" />
+                  {snapshot.tournament.gameName}
+                </Badge>
                 <Badge variant="secondary">
                   <Clock className="h-3 w-3" />
                   {snapshot.tournament.matchDuration} min / tiempo
@@ -237,6 +318,59 @@ export function TournamentDashboard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isAuthenticated ? (
+              <Button
+                type="button"
+                variant={snapshot.tournament.isPublished ? "default" : "outline"}
+                size="sm"
+                disabled={togglingPublish}
+                onClick={handleTogglePublish}
+                title={
+                  snapshot.tournament.isPublished
+                    ? "Visible en página inicial (clic para ocultar)"
+                    : "Oculto (clic para publicar en página inicial)"
+                }
+              >
+                {snapshot.tournament.isPublished ? (
+                  <Eye className="h-3.5 w-3.5" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" />
+                )}
+                {snapshot.tournament.isPublished ? "Publicado" : "Oculto"}
+              </Button>
+            ) : (
+              <Button asChild size="sm">
+                <Link href={`/login?next=/torneos/${snapshot.tournament.id}`}>
+                  <LogIn className="h-3.5 w-3.5" />
+                  Iniciar sesión para editar
+                </Link>
+              </Button>
+            )}
+
+            {sanitizedRulesHtml && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setRulesOpen(true)}
+              >
+                <BookOpen className="h-3.5 w-3.5 text-emerald-400" />
+                Reglas
+              </Button>
+            )}
+
+            {podiumDiplomas.length > 0 && (
+              <Button
+                type="button"
+                variant="gold"
+                size="sm"
+                onClick={() => handleOpenDiploma(1)}
+              >
+                <Award className="h-3.5 w-3.5" />
+                Diplomas Podio
+              </Button>
+            )}
+
             <Button
               type="button"
               variant="outline"
@@ -282,8 +416,13 @@ export function TournamentDashboard({
       </header>
 
       {/* Phase Content */}
-      {snapshot.tournament.status === "DRAW" ? (
-        <DrawCeremony snapshot={snapshot} onSnapshotUpdate={setSnapshot} />
+      {snapshot.tournament.status === "DRAW" ||
+      snapshot.tournament.status === "DRAFT" ? (
+        <DrawCeremony
+          snapshot={snapshot}
+          onSnapshotUpdate={setSnapshot}
+          canEdit={isAuthenticated}
+        />
       ) : (
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -302,7 +441,8 @@ export function TournamentDashboard({
               </TabsTrigger>
             </TabsList>
 
-            {snapshot.tournament.status === "GROUP_STAGE" &&
+            {isAuthenticated &&
+              snapshot.tournament.status === "GROUP_STAGE" &&
               snapshot.qualification.allGroupMatchesCompleted && (
                 <Button
                   type="button"
@@ -323,15 +463,18 @@ export function TournamentDashboard({
               participantsById={participantsById}
               twoLeggedKnockout={snapshot.tournament.twoLeggedKnockout}
               teamAssignmentMode={snapshot.tournament.teamAssignmentMode}
+              canEdit={isAuthenticated}
               onOpenScoreModal={(m) => handleOpenScoreModal(m)}
               onQuickStartMatch={handleQuickStartMatch}
               onAssignMatchTeams={handleAssignMatchTeams}
+              onSimulateStage={handleSimulateStage}
             />
           </TabsContent>
 
           <TabsContent value="standings">
             <StandingsView
               snapshot={snapshot}
+              canEdit={isAuthenticated}
               onSnapshotUpdate={setSnapshot}
               onGoToBracket={() => setActiveTab("bracket")}
             />
@@ -345,17 +488,53 @@ export function TournamentDashboard({
               participantsById={participantsById}
               stationsById={stationsById}
               championId={snapshot.championId}
+              championTeam={championDiploma?.teamName ?? null}
+              podiumDiplomas={podiumDiplomas}
               allGroupMatchesCompleted={
                 snapshot.qualification.allGroupMatchesCompleted
               }
               tournamentStatus={snapshot.tournament.status}
+              canEdit={isAuthenticated}
               onGenerateKnockout={handleGenerateKnockout}
               onOpenScoreModal={(m, partner) => handleOpenScoreModal(m, partner)}
               onAssignMatchTeams={handleAssignMatchTeams}
+              onOpenDiploma={handleOpenDiploma}
             />
           </TabsContent>
         </Tabs>
       )}
+
+      {/* Rules Dialog */}
+      <Dialog open={rulesOpen} onOpenChange={setRulesOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <Badge variant="default">
+                <Gamepad2 className="h-3 w-3" />
+                {snapshot.tournament.gameName}
+              </Badge>
+            </div>
+            <DialogTitle className="pt-1 text-xl">
+              Reglas del Torneo
+            </DialogTitle>
+            <DialogDescription>
+              {snapshot.tournament.name}
+            </DialogDescription>
+          </DialogHeader>
+          <div
+            className="max-h-[60vh] overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/70 p-4 text-sm text-slate-200 leading-relaxed [&_h2]:text-lg [&_h2]:font-bold [&_h2]:text-emerald-300 [&_h2]:mb-2 [&_h3]:text-base [&_h3]:font-bold [&_h3]:text-emerald-300 [&_h3]:mt-3 [&_h3]:mb-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-2 [&_li]:my-1 [&_p]:my-1.5 [&_strong]:text-white [&_b]:text-white [&_a]:text-emerald-400 [&_a]:underline"
+            dangerouslySetInnerHTML={{ __html: sanitizedRulesHtml }}
+          />
+        </DialogContent>
+      </Dialog>
+
+      {/* Champion & Podium Diplomas Modal */}
+      <ChampionDiplomaModal
+        open={diplomaOpen}
+        onOpenChange={setDiplomaOpen}
+        diplomas={podiumDiplomas}
+        initialPlace={diplomaPlace}
+      />
 
       {/* Score Recording Modal */}
       <ScoreModal

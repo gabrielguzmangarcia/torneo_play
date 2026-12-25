@@ -10,6 +10,7 @@ import {
   Play,
   Radio,
   RefreshCw,
+  Zap,
 } from "lucide-react";
 import type {
   MatchRow,
@@ -29,9 +30,11 @@ interface LiveStationsViewProps {
   participantsById: Map<string, ParticipantRow>;
   twoLeggedKnockout: boolean;
   teamAssignmentMode: TeamAssignmentMode;
+  canEdit?: boolean;
   onOpenScoreModal: (match: MatchRow) => void;
   onQuickStartMatch: (match: MatchRow) => void;
   onAssignMatchTeams: (matchId: string) => Promise<void>;
+  onSimulateStage?: () => Promise<void>;
 }
 
 function getStageBadgeText(
@@ -57,12 +60,39 @@ export function LiveStationsView({
   participantsById,
   twoLeggedKnockout,
   teamAssignmentMode,
+  canEdit = true,
   onOpenScoreModal,
   onQuickStartMatch,
   onAssignMatchTeams,
+  onSimulateStage,
 }: LiveStationsViewProps) {
   const [mobileStationId, setMobileStationId] = useState<string>("ALL");
   const [assigningMatchId, setAssigningMatchId] = useState<string | null>(null);
+  const [simulating, setSimulating] = useState(false);
+
+  const pendingOrActiveCount = matches.filter(
+    (m) =>
+      m.status !== "COMPLETED" &&
+      m.homeParticipantId !== null &&
+      m.awayParticipantId !== null
+  ).length;
+
+  const handleSimulate = async () => {
+    if (!onSimulateStage || pendingOrActiveCount === 0) return;
+    if (
+      !confirm(
+        `¿Simular marcadores aleatorios para los ${pendingOrActiveCount} partido(s) pendientes de esta fase?`
+      )
+    ) {
+      return;
+    }
+    setSimulating(true);
+    try {
+      await onSimulateStage();
+    } finally {
+      setSimulating(false);
+    }
+  };
 
   const handleAssign = async (matchId: string) => {
     setAssigningMatchId(matchId);
@@ -80,36 +110,58 @@ export function LiveStationsView({
 
   return (
     <div className="space-y-4">
-      {/* Quick station filter (handy on mobile) */}
-      {stations.length > 1 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setMobileStationId("ALL")}
-            className={cn(
-              "rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
-              mobileStationId === "ALL"
-                ? "border-emerald-400 bg-emerald-500/20 text-emerald-300"
-                : "border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white"
+      {/* Quick station filter & test simulation toolbar */}
+      {(stations.length > 1 || (onSimulateStage && pendingOrActiveCount > 0)) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {stations.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setMobileStationId("ALL")}
+                  className={cn(
+                    "rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                    mobileStationId === "ALL"
+                      ? "border-emerald-400 bg-emerald-500/20 text-emerald-300"
+                      : "border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white"
+                  )}
+                >
+                  Todas las consolas ({stations.length})
+                </button>
+                {stations.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setMobileStationId(s.id)}
+                    className={cn(
+                      "rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                      mobileStationId === s.id
+                        ? "border-emerald-400 bg-emerald-500/20 text-emerald-300"
+                        : "border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white"
+                    )}
+                  >
+                    {s.name}
+                  </button>
+                ))}
+              </>
             )}
-          >
-            Todas las consolas ({stations.length})
-          </button>
-          {stations.map((s) => (
-            <button
-              key={s.id}
+          </div>
+
+          {canEdit && onSimulateStage && pendingOrActiveCount > 0 && (
+            <Button
               type="button"
-              onClick={() => setMobileStationId(s.id)}
-              className={cn(
-                "rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
-                mobileStationId === s.id
-                  ? "border-emerald-400 bg-emerald-500/20 text-emerald-300"
-                  : "border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white"
-              )}
+              variant="outline"
+              size="sm"
+              disabled={simulating}
+              onClick={handleSimulate}
+              className="border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 hover:text-amber-100"
             >
-              {s.name}
-            </button>
-          ))}
+              <Zap className={cn("h-3.5 w-3.5 text-amber-400", simulating && "animate-pulse")} />
+              {simulating
+                ? "Simulando partidos..."
+                : `Simular partidos (${pendingOrActiveCount})`}
+            </Button>
+          )}
         </div>
       )}
 
@@ -181,6 +233,7 @@ export function LiveStationsView({
                     isLive={currentMatch.status === "IN_PROGRESS"}
                     twoLeggedKnockout={twoLeggedKnockout}
                     teamAssignmentMode={teamAssignmentMode}
+                    canEdit={canEdit}
                     assigning={assigningMatchId === currentMatch.id}
                     participantsById={participantsById}
                     onOpenScoreModal={onOpenScoreModal}
@@ -205,6 +258,7 @@ export function LiveStationsView({
                     match={nextMatch}
                     twoLeggedKnockout={twoLeggedKnockout}
                     teamAssignmentMode={teamAssignmentMode}
+                    canEdit={canEdit}
                     assigning={assigningMatchId === nextMatch.id}
                     participantsById={participantsById}
                     onOpenScoreModal={onOpenScoreModal}
@@ -217,7 +271,7 @@ export function LiveStationsView({
                   <div className="space-y-2 pt-1">
                     <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
                       <span>Calendario de Consola</span>
-                      <span>Clic para editar</span>
+                      {canEdit && <span>Clic para editar</span>}
                     </div>
                     <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
                       {stationMatches.map((m) => {
@@ -236,17 +290,21 @@ export function LiveStationsView({
                           <button
                             key={m.id}
                             type="button"
-                            onClick={() => onOpenScoreModal(m)}
+                            disabled={!canEdit}
+                            onClick={() => canEdit && onOpenScoreModal(m)}
                             className={cn(
-                              "flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-all cursor-pointer",
+                              "flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-all",
+                              canEdit ? "cursor-pointer" : "cursor-default",
                               isCurrent &&
                                 "border-emerald-500/50 bg-emerald-500/10",
                               isDone &&
                                 !isCurrent &&
-                                "border-slate-800/70 bg-slate-950/40 text-slate-300 hover:border-slate-700",
+                                "border-slate-800/70 bg-slate-950/40 text-slate-300",
+                              canEdit && isDone && !isCurrent && "hover:border-slate-700",
                               !isCurrent &&
                                 !isDone &&
-                                "border-slate-800 bg-slate-900/50 hover:border-slate-700"
+                                "border-slate-800 bg-slate-900/50",
+                              canEdit && !isCurrent && !isDone && "hover:border-slate-700"
                             )}
                           >
                             <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -272,8 +330,10 @@ export function LiveStationsView({
                               <Badge variant="live" className="shrink-0 py-0 text-[10px]">
                                 LIVE
                               </Badge>
-                            ) : (
+                            ) : canEdit ? (
                               <Edit3 className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                            ) : (
+                              <span className="text-[10px] text-slate-500">Pend.</span>
                             )}
                           </button>
                         );
@@ -296,6 +356,7 @@ function CurrentMatchSpotlight({
   isLive,
   twoLeggedKnockout,
   teamAssignmentMode,
+  canEdit,
   assigning,
   participantsById,
   onOpenScoreModal,
@@ -307,6 +368,7 @@ function CurrentMatchSpotlight({
   isLive: boolean;
   twoLeggedKnockout: boolean;
   teamAssignmentMode: TeamAssignmentMode;
+  canEdit: boolean;
   assigning: boolean;
   participantsById: Map<string, ParticipantRow>;
   onOpenScoreModal: (match: MatchRow) => void;
@@ -387,60 +449,62 @@ function CurrentMatchSpotlight({
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap gap-2">
-        {teamAssignmentMode === "ON_MATCH" && missingTeams && (
-          <Button
-            type="button"
-            variant="gold"
-            size="sm"
-            className="w-full"
-            disabled={assigning}
-            onClick={onAssignTeams}
-          >
-            <Dices className={cn("h-4 w-4", assigning && "animate-spin")} />
-            {assigning ? "Asignando Equipos..." : "Asignar Equipos"}
-          </Button>
-        )}
+      {canEdit && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {canEdit && teamAssignmentMode === "ON_MATCH" && missingTeams && (
+            <Button
+              type="button"
+              variant="gold"
+              size="sm"
+              className="w-full"
+              disabled={assigning}
+              onClick={onAssignTeams}
+            >
+              <Dices className={cn("h-4 w-4", assigning && "animate-spin")} />
+              {assigning ? "Asignando Equipos..." : "Asignar Equipos"}
+            </Button>
+          )}
 
-        {teamAssignmentMode === "ON_MATCH" &&
-          !missingTeams &&
-          match.status !== "COMPLETED" && (
+          {teamAssignmentMode === "ON_MATCH" &&
+            !missingTeams &&
+            match.status !== "COMPLETED" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={assigning}
+                onClick={onAssignTeams}
+                title="Volver a sortear equipos para este partido"
+              >
+                <RefreshCw
+                  className={cn("h-3.5 w-3.5", assigning && "animate-spin")}
+                />
+                Re-asignar
+              </Button>
+            )}
+
+          {!isLive && (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              disabled={assigning}
-              onClick={onAssignTeams}
-              title="Volver a sortear equipos para este partido"
+              className="flex-1"
+              onClick={() => onQuickStartMatch(match)}
             >
-              <RefreshCw
-                className={cn("h-3.5 w-3.5", assigning && "animate-spin")}
-              />
-              Re-asignar
+              <Play className="h-3.5 w-3.5 text-emerald-400" />
+              Iniciar
             </Button>
           )}
-
-        {!isLive && (
           <Button
             type="button"
-            variant="outline"
             size="sm"
             className="flex-1"
-            onClick={() => onQuickStartMatch(match)}
+            onClick={() => onOpenScoreModal(match)}
           >
-            <Play className="h-3.5 w-3.5 text-emerald-400" />
-            Iniciar
+            Registrar Marcador
           </Button>
-        )}
-        <Button
-          type="button"
-          size="sm"
-          className="flex-1"
-          onClick={() => onOpenScoreModal(match)}
-        >
-          Registrar Marcador
-        </Button>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -449,6 +513,7 @@ function NextUpCard({
   match,
   twoLeggedKnockout,
   teamAssignmentMode,
+  canEdit,
   assigning,
   participantsById,
   onOpenScoreModal,
@@ -457,6 +522,7 @@ function NextUpCard({
   match: MatchRow;
   twoLeggedKnockout: boolean;
   teamAssignmentMode: TeamAssignmentMode;
+  canEdit: boolean;
   assigning: boolean;
   participantsById: Map<string, ParticipantRow>;
   onOpenScoreModal: (match: MatchRow) => void;
@@ -476,8 +542,11 @@ function NextUpCard({
 
   return (
     <div
-      onClick={() => onOpenScoreModal(match)}
-      className="cursor-pointer rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 transition-colors hover:bg-amber-500/10"
+      onClick={() => canEdit && onOpenScoreModal(match)}
+      className={cn(
+        "rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 transition-colors",
+        canEdit && "cursor-pointer hover:bg-amber-500/10"
+      )}
     >
       <div className="mb-1.5 flex items-center justify-between text-[11px]">
         <span className="font-bold uppercase tracking-wider text-amber-300">
@@ -519,7 +588,7 @@ function NextUpCard({
         </div>
       </div>
 
-      {teamAssignmentMode === "ON_MATCH" && missingTeams && (
+      {canEdit && teamAssignmentMode === "ON_MATCH" && missingTeams && (
         <Button
           type="button"
           variant="gold"
