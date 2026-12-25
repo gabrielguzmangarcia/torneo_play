@@ -9,7 +9,7 @@ export function getDb(): NeonHttpDatabase<typeof schema> {
     return cachedDb;
   }
 
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseUrl = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
   if (!databaseUrl) {
     throw new Error(
       "DATABASE_URL no está configurada. Agrega tu cadena de conexión de Neon PostgreSQL en .env.local o en las variables de entorno de Vercel."
