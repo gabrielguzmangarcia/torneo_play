@@ -16,6 +16,7 @@ export type TournamentStatus =
   | "COMPLETED";
 
 export type TeamTierType =
+  | "4_STARS"
   | "4_5_STARS"
   | "5_STARS"
   | "NATIONAL_TEAMS"

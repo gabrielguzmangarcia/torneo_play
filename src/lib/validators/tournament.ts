@@ -14,6 +14,7 @@ export const createTournamentSchema = z
       .max(20, "La duración máxima por tiempo es 20 minutos."),
     twoLeggedKnockout: z.boolean(),
     teamTierType: z.enum([
+      "4_STARS",
       "4_5_STARS",
       "5_STARS",
       "NATIONAL_TEAMS",

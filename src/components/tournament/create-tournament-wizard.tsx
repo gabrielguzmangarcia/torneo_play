@@ -620,7 +620,7 @@ export function CreateTournamentWizard() {
           </CardHeader>
           <CardContent className="space-y-5">
             {/* Tier selector */}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
               {(Object.keys(TIER_LABELS) as TeamTierType[]).map((tier) => (
                 <button
                   key={tier}
