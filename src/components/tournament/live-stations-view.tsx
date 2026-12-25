@@ -1,0 +1,420 @@
+"use client";
+
+import { useState } from "react";
+import {
+  CheckCircle2,
+  Clock,
+  Edit3,
+  Monitor,
+  Play,
+  Radio,
+} from "lucide-react";
+import type { MatchRow, ParticipantRow, StationRow } from "@/db/schema";
+import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { TeamCrest } from "./team-crest";
+
+interface LiveStationsViewProps {
+  stations: StationRow[];
+  matches: MatchRow[];
+  participantsById: Map<string, ParticipantRow>;
+  twoLeggedKnockout: boolean;
+  onOpenScoreModal: (match: MatchRow) => void;
+  onQuickStartMatch: (match: MatchRow) => void;
+}
+
+function getStageBadgeText(
+  match: MatchRow,
+  twoLeggedKnockout: boolean
+): string {
+  if (match.stage === "GROUP") {
+    return `${match.groupName ?? "Grupo"} • J${match.roundNumber}`;
+  }
+  const legText = twoLeggedKnockout
+    ? match.leg === 1
+      ? " • Ida"
+      : " • Vuelta"
+    : "";
+  if (match.stage === "QUARTER") return `Cuartos${legText}`;
+  if (match.stage === "SEMI") return `Semifinal${legText}`;
+  return `Gran Final${legText}`;
+}
+
+export function LiveStationsView({
+  stations,
+  matches,
+  participantsById,
+  twoLeggedKnockout,
+  onOpenScoreModal,
+  onQuickStartMatch,
+}: LiveStationsViewProps) {
+  const [mobileStationId, setMobileStationId] = useState<string>("ALL");
+
+  const visibleStations =
+    mobileStationId === "ALL"
+      ? stations
+      : stations.filter((s) => s.id === mobileStationId);
+
+  return (
+    <div className="space-y-4">
+      {/* Quick station filter (handy on mobile) */}
+      {stations.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMobileStationId("ALL")}
+            className={cn(
+              "rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+              mobileStationId === "ALL"
+                ? "border-emerald-400 bg-emerald-500/20 text-emerald-300"
+                : "border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white"
+            )}
+          >
+            Todas las consolas ({stations.length})
+          </button>
+          {stations.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setMobileStationId(s.id)}
+              className={cn(
+                "rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                mobileStationId === s.id
+                  ? "border-emerald-400 bg-emerald-500/20 text-emerald-300"
+                  : "border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white"
+              )}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div
+        className={cn(
+          "grid gap-5",
+          visibleStations.length === 1 && "grid-cols-1",
+          visibleStations.length === 2 && "lg:grid-cols-2",
+          visibleStations.length >= 3 && "lg:grid-cols-3"
+        )}
+      >
+        {visibleStations.map((station, idx) => {
+          const stationMatches = matches.filter(
+            (m) =>
+              m.stationId === station.id &&
+              m.homeParticipantId &&
+              m.awayParticipantId
+          );
+
+          const activeMatch =
+            stationMatches.find((m) => m.status === "IN_PROGRESS") ?? null;
+          const pendingMatches = stationMatches.filter(
+            (m) => m.status === "PENDING"
+          );
+          const currentMatch = activeMatch ?? pendingMatches[0] ?? null;
+          const nextMatch = activeMatch
+            ? pendingMatches[0] ?? null
+            : pendingMatches[1] ?? null;
+
+          const completedCount = stationMatches.filter(
+            (m) => m.status === "COMPLETED"
+          ).length;
+
+          return (
+            <Card
+              key={station.id}
+              className="flex flex-col border-slate-800/90 overflow-hidden"
+            >
+              <CardHeader className="border-b border-slate-800/80 bg-slate-950/60 pb-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
+                      <Monitor className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <CardTitle className="truncate text-base">
+                        {station.name}
+                      </CardTitle>
+                      <div className="text-[11px] text-slate-400 tabular-nums">
+                        {completedCount} / {stationMatches.length} partidos
+                        completados
+                      </div>
+                    </div>
+                  </div>
+                  {idx === 0 && (
+                    <Badge variant="gold" className="shrink-0">
+                      Principal
+                    </Badge>
+                  )}
+                </div>
+              </CardHeader>
+
+              <CardContent className="flex-1 space-y-4 pt-4">
+                {/* CURRENT / LIVE MATCH */}
+                {currentMatch ? (
+                  <CurrentMatchSpotlight
+                    stationName={station.name}
+                    match={currentMatch}
+                    isLive={currentMatch.status === "IN_PROGRESS"}
+                    twoLeggedKnockout={twoLeggedKnockout}
+                    participantsById={participantsById}
+                    onOpenScoreModal={onOpenScoreModal}
+                    onQuickStartMatch={onQuickStartMatch}
+                  />
+                ) : (
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-5 text-center">
+                    <CheckCircle2 className="mx-auto mb-2 h-7 w-7 text-emerald-400" />
+                    <div className="text-sm font-bold text-emerald-200">
+                      Estación al día
+                    </div>
+                    <p className="mt-1 text-xs text-slate-400">
+                      No hay más partidos asignados por jugar en esta consola.
+                    </p>
+                  </div>
+                )}
+
+                {/* NEXT UP */}
+                {nextMatch && (
+                  <NextUpCard
+                    match={nextMatch}
+                    twoLeggedKnockout={twoLeggedKnockout}
+                    participantsById={participantsById}
+                    onOpenScoreModal={onOpenScoreModal}
+                  />
+                )}
+
+                {/* FULL QUEUE FOR THIS STATION */}
+                {stationMatches.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <span>Calendario de Consola</span>
+                      <span>Clic para editar</span>
+                    </div>
+                    <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                      {stationMatches.map((m) => {
+                        const home = m.homeParticipantId
+                          ? participantsById.get(m.homeParticipantId)
+                          : null;
+                        const away = m.awayParticipantId
+                          ? participantsById.get(m.awayParticipantId)
+                          : null;
+                        if (!home || !away) return null;
+
+                        const isCurrent = currentMatch?.id === m.id;
+                        const isDone = m.status === "COMPLETED";
+
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => onOpenScoreModal(m)}
+                            className={cn(
+                              "flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-all cursor-pointer",
+                              isCurrent &&
+                                "border-emerald-500/50 bg-emerald-500/10",
+                              isDone &&
+                                !isCurrent &&
+                                "border-slate-800/70 bg-slate-950/40 text-slate-300 hover:border-slate-700",
+                              !isCurrent &&
+                                !isDone &&
+                                "border-slate-800 bg-slate-900/50 hover:border-slate-700"
+                            )}
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
+                              <span className="w-7 shrink-0 font-mono text-[10px] font-bold text-slate-500">
+                                {m.stage === "GROUP"
+                                  ? `#${m.roundNumber}`
+                                  : m.stage.slice(0, 2)}
+                              </span>
+                              <span className="truncate font-semibold text-slate-200">
+                                {home.playerName}
+                              </span>
+                              <span className="text-slate-500">vs</span>
+                              <span className="truncate font-semibold text-slate-200">
+                                {away.playerName}
+                              </span>
+                            </div>
+
+                            {isDone ? (
+                              <span className="shrink-0 rounded-md bg-slate-800 px-2 py-0.5 font-mono text-xs font-black text-emerald-300 tabular-nums">
+                                {m.homeScore} - {m.awayScore}
+                              </span>
+                            ) : m.status === "IN_PROGRESS" ? (
+                              <Badge variant="live" className="shrink-0 py-0 text-[10px]">
+                                LIVE
+                              </Badge>
+                            ) : (
+                              <Edit3 className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function CurrentMatchSpotlight({
+  stationName,
+  match,
+  isLive,
+  twoLeggedKnockout,
+  participantsById,
+  onOpenScoreModal,
+  onQuickStartMatch,
+}: {
+  stationName: string;
+  match: MatchRow;
+  isLive: boolean;
+  twoLeggedKnockout: boolean;
+  participantsById: Map<string, ParticipantRow>;
+  onOpenScoreModal: (match: MatchRow) => void;
+  onQuickStartMatch: (match: MatchRow) => void;
+}) {
+  const home = match.homeParticipantId
+    ? participantsById.get(match.homeParticipantId)
+    : null;
+  const away = match.awayParticipantId
+    ? participantsById.get(match.awayParticipantId)
+    : null;
+  if (!home || !away) return null;
+
+  return (
+    <div
+      className={cn(
+        "rounded-2xl border p-4 transition-all",
+        isLive
+          ? "border-emerald-500/60 bg-gradient-to-br from-emerald-500/15 via-slate-900 to-slate-950 shadow-lg shadow-emerald-500/10"
+          : "border-slate-700/80 bg-slate-950/80"
+      )}
+    >
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        {isLive ? (
+          <Badge variant="live">
+            <Radio className="h-3 w-3 animate-broadcast" />
+            En juego en {stationName}
+          </Badge>
+        ) : (
+          <Badge variant="secondary">
+            <Clock className="h-3 w-3" />
+            Listo para iniciar
+          </Badge>
+        )}
+        <span className="text-[11px] font-semibold text-slate-400">
+          {getStageBadgeText(match, twoLeggedKnockout)}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 py-1">
+        <div className="flex flex-col items-center text-center gap-1.5 min-w-0">
+          <TeamCrest teamName={home.assignedTeam} size="md" />
+          <div className="w-full truncate text-sm font-bold text-white">
+            {home.playerName}
+          </div>
+          <div className="w-full truncate text-[11px] font-medium text-emerald-300">
+            {home.assignedTeam}
+          </div>
+        </div>
+
+        <div className="px-2 text-center font-mono text-sm font-black text-slate-500">
+          VS
+        </div>
+
+        <div className="flex flex-col items-center text-center gap-1.5 min-w-0">
+          <TeamCrest teamName={away.assignedTeam} size="md" />
+          <div className="w-full truncate text-sm font-bold text-white">
+            {away.playerName}
+          </div>
+          <div className="w-full truncate text-[11px] font-medium text-emerald-300">
+            {away.assignedTeam}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 flex gap-2">
+        {!isLive && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="flex-1"
+            onClick={() => onQuickStartMatch(match)}
+          >
+            <Play className="h-3.5 w-3.5 text-emerald-400" />
+            Iniciar
+          </Button>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          className="flex-1"
+          onClick={() => onOpenScoreModal(match)}
+        >
+          Registrar Marcador
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function NextUpCard({
+  match,
+  twoLeggedKnockout,
+  participantsById,
+  onOpenScoreModal,
+}: {
+  match: MatchRow;
+  twoLeggedKnockout: boolean;
+  participantsById: Map<string, ParticipantRow>;
+  onOpenScoreModal: (match: MatchRow) => void;
+}) {
+  const home = match.homeParticipantId
+    ? participantsById.get(match.homeParticipantId)
+    : null;
+  const away = match.awayParticipantId
+    ? participantsById.get(match.awayParticipantId)
+    : null;
+  if (!home || !away) return null;
+
+  return (
+    <div
+      onClick={() => onOpenScoreModal(match)}
+      className="cursor-pointer rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 transition-colors hover:bg-amber-500/10"
+    >
+      <div className="mb-1.5 flex items-center justify-between text-[11px]">
+        <span className="font-bold uppercase tracking-wider text-amber-300">
+          Siguiente en consola
+        </span>
+        <span className="text-slate-400">
+          {getStageBadgeText(match, twoLeggedKnockout)}
+        </span>
+      </div>
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <TeamCrest teamName={home.assignedTeam} size="sm" />
+          <span className="truncate font-semibold text-white">
+            {home.playerName}
+          </span>
+        </div>
+        <span className="font-mono text-[10px] font-bold text-slate-500">
+          VS
+        </span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate font-semibold text-white">
+            {away.playerName}
+          </span>
+          <TeamCrest teamName={away.assignedTeam} size="sm" />
+        </div>
+      </div>
+    </div>
+  );
+}
