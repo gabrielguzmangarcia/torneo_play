@@ -4,12 +4,19 @@ import { useState } from "react";
 import {
   CheckCircle2,
   Clock,
+  Dices,
   Edit3,
   Monitor,
   Play,
   Radio,
+  RefreshCw,
 } from "lucide-react";
-import type { MatchRow, ParticipantRow, StationRow } from "@/db/schema";
+import type {
+  MatchRow,
+  ParticipantRow,
+  StationRow,
+  TeamAssignmentMode,
+} from "@/db/schema";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,8 +28,10 @@ interface LiveStationsViewProps {
   matches: MatchRow[];
   participantsById: Map<string, ParticipantRow>;
   twoLeggedKnockout: boolean;
+  teamAssignmentMode: TeamAssignmentMode;
   onOpenScoreModal: (match: MatchRow) => void;
   onQuickStartMatch: (match: MatchRow) => void;
+  onAssignMatchTeams: (matchId: string) => Promise<void>;
 }
 
 function getStageBadgeText(
@@ -47,10 +56,22 @@ export function LiveStationsView({
   matches,
   participantsById,
   twoLeggedKnockout,
+  teamAssignmentMode,
   onOpenScoreModal,
   onQuickStartMatch,
+  onAssignMatchTeams,
 }: LiveStationsViewProps) {
   const [mobileStationId, setMobileStationId] = useState<string>("ALL");
+  const [assigningMatchId, setAssigningMatchId] = useState<string | null>(null);
+
+  const handleAssign = async (matchId: string) => {
+    setAssigningMatchId(matchId);
+    try {
+      await onAssignMatchTeams(matchId);
+    } finally {
+      setAssigningMatchId(null);
+    }
+  };
 
   const visibleStations =
     mobileStationId === "ALL"
@@ -159,9 +180,12 @@ export function LiveStationsView({
                     match={currentMatch}
                     isLive={currentMatch.status === "IN_PROGRESS"}
                     twoLeggedKnockout={twoLeggedKnockout}
+                    teamAssignmentMode={teamAssignmentMode}
+                    assigning={assigningMatchId === currentMatch.id}
                     participantsById={participantsById}
                     onOpenScoreModal={onOpenScoreModal}
                     onQuickStartMatch={onQuickStartMatch}
+                    onAssignTeams={() => handleAssign(currentMatch.id)}
                   />
                 ) : (
                   <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-5 text-center">
@@ -180,8 +204,11 @@ export function LiveStationsView({
                   <NextUpCard
                     match={nextMatch}
                     twoLeggedKnockout={twoLeggedKnockout}
+                    teamAssignmentMode={teamAssignmentMode}
+                    assigning={assigningMatchId === nextMatch.id}
                     participantsById={participantsById}
                     onOpenScoreModal={onOpenScoreModal}
+                    onAssignTeams={() => handleAssign(nextMatch.id)}
                   />
                 )}
 
@@ -268,17 +295,23 @@ function CurrentMatchSpotlight({
   match,
   isLive,
   twoLeggedKnockout,
+  teamAssignmentMode,
+  assigning,
   participantsById,
   onOpenScoreModal,
   onQuickStartMatch,
+  onAssignTeams,
 }: {
   stationName: string;
   match: MatchRow;
   isLive: boolean;
   twoLeggedKnockout: boolean;
+  teamAssignmentMode: TeamAssignmentMode;
+  assigning: boolean;
   participantsById: Map<string, ParticipantRow>;
   onOpenScoreModal: (match: MatchRow) => void;
   onQuickStartMatch: (match: MatchRow) => void;
+  onAssignTeams: () => void;
 }) {
   const home = match.homeParticipantId
     ? participantsById.get(match.homeParticipantId)
@@ -287,6 +320,10 @@ function CurrentMatchSpotlight({
     ? participantsById.get(match.awayParticipantId)
     : null;
   if (!home || !away) return null;
+
+  const homeTeam = match.homeTeam ?? home.assignedTeam;
+  const awayTeam = match.awayTeam ?? away.assignedTeam;
+  const missingTeams = !homeTeam || !awayTeam;
 
   return (
     <div
@@ -316,12 +353,17 @@ function CurrentMatchSpotlight({
 
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 py-1">
         <div className="flex flex-col items-center text-center gap-1.5 min-w-0">
-          <TeamCrest teamName={home.assignedTeam} size="md" />
+          <TeamCrest teamName={homeTeam} size="md" />
           <div className="w-full truncate text-sm font-bold text-white">
             {home.playerName}
           </div>
-          <div className="w-full truncate text-[11px] font-medium text-emerald-300">
-            {home.assignedTeam}
+          <div
+            className={cn(
+              "w-full truncate text-[11px] font-medium",
+              homeTeam ? "text-emerald-300" : "text-amber-300/80 italic"
+            )}
+          >
+            {homeTeam ?? "Sin equipo"}
           </div>
         </div>
 
@@ -330,17 +372,54 @@ function CurrentMatchSpotlight({
         </div>
 
         <div className="flex flex-col items-center text-center gap-1.5 min-w-0">
-          <TeamCrest teamName={away.assignedTeam} size="md" />
+          <TeamCrest teamName={awayTeam} size="md" />
           <div className="w-full truncate text-sm font-bold text-white">
             {away.playerName}
           </div>
-          <div className="w-full truncate text-[11px] font-medium text-emerald-300">
-            {away.assignedTeam}
+          <div
+            className={cn(
+              "w-full truncate text-[11px] font-medium",
+              awayTeam ? "text-emerald-300" : "text-amber-300/80 italic"
+            )}
+          >
+            {awayTeam ?? "Sin equipo"}
           </div>
         </div>
       </div>
 
-      <div className="mt-4 flex gap-2">
+      <div className="mt-4 flex flex-wrap gap-2">
+        {teamAssignmentMode === "ON_MATCH" && missingTeams && (
+          <Button
+            type="button"
+            variant="gold"
+            size="sm"
+            className="w-full"
+            disabled={assigning}
+            onClick={onAssignTeams}
+          >
+            <Dices className={cn("h-4 w-4", assigning && "animate-spin")} />
+            {assigning ? "Asignando Equipos..." : "Asignar Equipos"}
+          </Button>
+        )}
+
+        {teamAssignmentMode === "ON_MATCH" &&
+          !missingTeams &&
+          match.status !== "COMPLETED" && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={assigning}
+              onClick={onAssignTeams}
+              title="Volver a sortear equipos para este partido"
+            >
+              <RefreshCw
+                className={cn("h-3.5 w-3.5", assigning && "animate-spin")}
+              />
+              Re-asignar
+            </Button>
+          )}
+
         {!isLive && (
           <Button
             type="button"
@@ -369,13 +448,19 @@ function CurrentMatchSpotlight({
 function NextUpCard({
   match,
   twoLeggedKnockout,
+  teamAssignmentMode,
+  assigning,
   participantsById,
   onOpenScoreModal,
+  onAssignTeams,
 }: {
   match: MatchRow;
   twoLeggedKnockout: boolean;
+  teamAssignmentMode: TeamAssignmentMode;
+  assigning: boolean;
   participantsById: Map<string, ParticipantRow>;
   onOpenScoreModal: (match: MatchRow) => void;
+  onAssignTeams: () => void;
 }) {
   const home = match.homeParticipantId
     ? participantsById.get(match.homeParticipantId)
@@ -384,6 +469,10 @@ function NextUpCard({
     ? participantsById.get(match.awayParticipantId)
     : null;
   if (!home || !away) return null;
+
+  const homeTeam = match.homeTeam ?? home.assignedTeam;
+  const awayTeam = match.awayTeam ?? away.assignedTeam;
+  const missingTeams = !homeTeam || !awayTeam;
 
   return (
     <div
@@ -400,21 +489,52 @@ function NextUpCard({
       </div>
       <div className="flex items-center justify-between gap-2 text-xs">
         <div className="flex min-w-0 items-center gap-1.5">
-          <TeamCrest teamName={home.assignedTeam} size="sm" />
-          <span className="truncate font-semibold text-white">
-            {home.playerName}
-          </span>
+          <TeamCrest teamName={homeTeam} size="sm" />
+          <div className="min-w-0">
+            <div className="truncate font-semibold text-white">
+              {home.playerName}
+            </div>
+            {homeTeam && (
+              <div className="truncate text-[10px] text-emerald-300">
+                {homeTeam}
+              </div>
+            )}
+          </div>
         </div>
         <span className="font-mono text-[10px] font-bold text-slate-500">
           VS
         </span>
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate font-semibold text-white">
-            {away.playerName}
-          </span>
-          <TeamCrest teamName={away.assignedTeam} size="sm" />
+        <div className="flex min-w-0 items-center gap-1.5 text-right">
+          <div className="min-w-0">
+            <div className="truncate font-semibold text-white">
+              {away.playerName}
+            </div>
+            {awayTeam && (
+              <div className="truncate text-[10px] text-emerald-300">
+                {awayTeam}
+              </div>
+            )}
+          </div>
+          <TeamCrest teamName={awayTeam} size="sm" />
         </div>
       </div>
+
+      {teamAssignmentMode === "ON_MATCH" && missingTeams && (
+        <Button
+          type="button"
+          variant="gold"
+          size="sm"
+          disabled={assigning}
+          onClick={(e) => {
+            e.stopPropagation();
+            onAssignTeams();
+          }}
+          className="mt-2.5 w-full h-8 text-xs"
+        >
+          <Dices className={cn("h-3.5 w-3.5", assigning && "animate-spin")} />
+          {assigning ? "Asignando..." : "Asignar Equipos"}
+        </Button>
+      )}
     </div>
   );
 }

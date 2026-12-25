@@ -51,6 +51,7 @@ export async function POST(req: Request) {
         matchDuration: data.matchDuration,
         twoLeggedKnockout: data.twoLeggedKnockout,
         teamTierType: data.teamTierType,
+        teamAssignmentMode: data.teamAssignmentMode,
         teamPool: uniqueTeamPool,
       })
       .returning();

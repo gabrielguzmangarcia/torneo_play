@@ -36,14 +36,19 @@ export async function POST(
       .from(participants)
       .where(eq(participants.tournamentId, id));
 
+    const requiresTeamOnDraw = tournament.teamAssignmentMode === "PRE_DRAW";
     const incomplete = participantRows.some(
-      (p) => !p.assignedTeam || !p.groupName || !p.stationId
+      (p) =>
+        !p.groupName ||
+        !p.stationId ||
+        (requiresTeamOnDraw && !p.assignedTeam)
     );
     if (incomplete) {
       return NextResponse.json(
         {
-          error:
-            "Primero ejecuta el sorteo para asignar equipos y grupos a todos los jugadores.",
+          error: requiresTeamOnDraw
+            ? "Primero ejecuta el sorteo para asignar equipos y grupos a todos los jugadores."
+            : "Primero ejecuta el sorteo para asignar grupos y estaciones a todos los jugadores.",
         },
         { status: 400 }
       );
@@ -84,6 +89,9 @@ export async function POST(
       );
 
     if (scheduledMatches.length > 0) {
+      const teamByParticipantId = new Map(
+        participantRows.map((p) => [p.id, p.assignedTeam ?? null])
+      );
       // Mark the very first match of each station as IN_PROGRESS for instant live dashboard readiness
       const firstRoundByStation = new Set<string>();
       await db.insert(matches).values(
@@ -101,6 +109,14 @@ export async function POST(
             leg: 1,
             homeParticipantId: m.homeParticipantId,
             awayParticipantId: m.awayParticipantId,
+            homeTeam:
+              tournament.teamAssignmentMode === "PRE_DRAW"
+                ? (teamByParticipantId.get(m.homeParticipantId) ?? null)
+                : null,
+            awayTeam:
+              tournament.teamAssignmentMode === "PRE_DRAW"
+                ? (teamByParticipantId.get(m.awayParticipantId) ?? null)
+                : null,
             status: (isFirstOnStation ? "IN_PROGRESS" : "PENDING") as
               | "IN_PROGRESS"
               | "PENDING",

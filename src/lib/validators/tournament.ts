@@ -20,6 +20,7 @@ export const createTournamentSchema = z
       "NATIONAL_TEAMS",
       "CUSTOM",
     ]),
+    teamAssignmentMode: z.enum(["ON_MATCH", "PRE_DRAW"]).default("ON_MATCH"),
     participants: z
       .array(
         z
@@ -57,7 +58,10 @@ export const createTournamentSchema = z
     }
 
     const uniqueTeams = new Set(data.teamPool.map((t) => t.toLowerCase()));
-    if (uniqueTeams.size < data.participants.length) {
+    if (
+      data.teamAssignmentMode === "PRE_DRAW" &&
+      uniqueTeams.size < data.participants.length
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: `El bombo necesita al menos ${data.participants.length} equipos únicos (actualmente tiene ${uniqueTeams.size}).`,

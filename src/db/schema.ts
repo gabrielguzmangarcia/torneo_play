@@ -22,6 +22,8 @@ export type TeamTierType =
   | "NATIONAL_TEAMS"
   | "CUSTOM";
 
+export type TeamAssignmentMode = "ON_MATCH" | "PRE_DRAW";
+
 export type MatchStage = "GROUP" | "QUARTER" | "SEMI" | "FINAL";
 
 export type MatchStatus = "PENDING" | "IN_PROGRESS" | "COMPLETED";
@@ -36,6 +38,10 @@ export const tournaments = pgTable("tournaments", {
     .$type<TeamTierType>()
     .notNull()
     .default("4_5_STARS"),
+  teamAssignmentMode: text("team_assignment_mode")
+    .$type<TeamAssignmentMode>()
+    .notNull()
+    .default("PRE_DRAW"),
   teamPool: jsonb("team_pool").$type<string[]>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
@@ -86,6 +92,8 @@ export const matches = pgTable("matches", {
     () => participants.id,
     { onDelete: "cascade" }
   ),
+  homeTeam: text("home_team"),
+  awayTeam: text("away_team"),
   homeScore: integer("home_score"),
   awayScore: integer("away_score"),
   extraTimeWinnerId: uuid("extra_time_winner_id").references(

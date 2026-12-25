@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { asc, eq } from "drizzle-orm";
 import { getDb, participants, stations, tournaments } from "@/db";
-import { performInitialDraw } from "@/lib/tournament/draw";
+import {
+  performGroupOnlyDraw,
+  performInitialDraw,
+} from "@/lib/tournament/draw";
 import { getTournamentSnapshot } from "@/lib/tournament/service";
 import { updateTeamPoolSchema } from "@/lib/validators/tournament";
 
@@ -68,7 +71,7 @@ export async function POST(
         .where(eq(participants.tournamentId, id)),
     ]);
 
-    const drawResult = performInitialDraw({
+    const drawInput = {
       participants: participantRows.map((p) => ({
         id: p.id,
         playerName: p.playerName,
@@ -78,8 +81,15 @@ export async function POST(
         name: s.name,
         sortOrder: s.sortOrder,
       })),
-      teamPool,
-    });
+    };
+
+    const drawResult =
+      tournament.teamAssignmentMode === "ON_MATCH"
+        ? performGroupOnlyDraw(drawInput)
+        : performInitialDraw({
+            ...drawInput,
+            teamPool,
+          });
 
     await Promise.all(
       drawResult.assignments.map((a) =>

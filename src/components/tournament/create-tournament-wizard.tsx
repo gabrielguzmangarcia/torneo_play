@@ -15,7 +15,7 @@ import {
   Users,
   Wand2,
 } from "lucide-react";
-import type { TeamTierType } from "@/db/schema";
+import type { TeamAssignmentMode, TeamTierType } from "@/db/schema";
 import {
   ALL_PRELOADED_TEAMS,
   FC26_4_5_STAR_TEAMS,
@@ -63,6 +63,8 @@ export function CreateTournamentWizard() {
 
   // Step 3: Team Pool
   const [teamTierType, setTeamTierType] = useState<TeamTierType>("4_5_STARS");
+  const [teamAssignmentMode, setTeamAssignmentMode] =
+    useState<TeamAssignmentMode>("ON_MATCH");
   const [selectedTeams, setSelectedTeams] = useState<string[]>(() =>
     FC26_4_5_STAR_TEAMS.map((t) => t.name)
   );
@@ -161,6 +163,8 @@ export function CreateTournamentWizard() {
     playerCount,
     Math.max(1, stations.length)
   );
+  const minRequiredTeams =
+    teamAssignmentMode === "PRE_DRAW" ? playerCount : 2;
   const spareTeamsCount = selectedTeams.length - playerCount;
 
   const validateStep = (targetStep: 1 | 2 | 3): boolean => {
@@ -194,9 +198,9 @@ export function CreateTournamentWizard() {
 
   const handleSubmit = async () => {
     if (!validateStep(3)) return;
-    if (selectedTeams.length < playerCount) {
+    if (selectedTeams.length < minRequiredTeams) {
       setError(
-        `El bombo debe tener al menos ${playerCount} equipos (tienes ${selectedTeams.length}).`
+        `El bombo debe tener al menos ${minRequiredTeams} equipos (tienes ${selectedTeams.length}).`
       );
       return;
     }
@@ -213,6 +217,7 @@ export function CreateTournamentWizard() {
           matchDuration,
           twoLeggedKnockout,
           teamTierType,
+          teamAssignmentMode,
           participants: players.map((p) => p.trim()),
           stations: stations.map((s) => s.trim()),
           teamPool: selectedTeams,
@@ -606,11 +611,13 @@ export function CreateTournamentWizard() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge
-                  variant={selectedTeams.length >= playerCount ? "default" : "live"}
+                  variant={
+                    selectedTeams.length >= minRequiredTeams ? "default" : "live"
+                  }
                 >
-                  {selectedTeams.length} en bombo / {playerCount} mín.
+                  {selectedTeams.length} en bombo / {minRequiredTeams} mín.
                 </Badge>
-                {spareTeamsCount > 0 && (
+                {teamAssignmentMode === "PRE_DRAW" && spareTeamsCount > 0 && (
                   <Badge variant="gold">
                     +{spareTeamsCount} extra para Re-roll
                   </Badge>
@@ -619,6 +626,62 @@ export function CreateTournamentWizard() {
             </div>
           </CardHeader>
           <CardContent className="space-y-5">
+            {/* Assignment Mode Selector */}
+            <div className="space-y-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                ¿Cuándo se asignan los equipos del bombo?
+              </span>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setTeamAssignmentMode("ON_MATCH")}
+                  className={cn(
+                    "rounded-xl border p-3.5 text-left transition-all cursor-pointer",
+                    teamAssignmentMode === "ON_MATCH"
+                      ? "border-emerald-400 bg-emerald-500/15"
+                      : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-white">
+                      Al momento de jugar
+                    </span>
+                    <Badge variant="default" className="text-[10px]">
+                      Por partido
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Se sortean primero los grupos y consolas. Cuando toque cada
+                    partido, presionas &ldquo;Asignar Equipos&rdquo; usando este bombo.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTeamAssignmentMode("PRE_DRAW")}
+                  className={cn(
+                    "rounded-xl border p-3.5 text-left transition-all cursor-pointer",
+                    teamAssignmentMode === "PRE_DRAW"
+                      ? "border-emerald-400 bg-emerald-500/15"
+                      : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-white">
+                      En el sorteo inicial
+                    </span>
+                    <Badge variant="secondary" className="text-[10px]">
+                      Equipo fijo
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Todos reciben su equipo único desde el inicio (con 1 re-roll
+                    opcional antes de empezar).
+                  </p>
+                </button>
+              </div>
+            </div>
+
             {/* Tier selector */}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
               {(Object.keys(TIER_LABELS) as TeamTierType[]).map((tier) => (
@@ -751,7 +814,7 @@ export function CreateTournamentWizard() {
               </div>
             </div>
 
-            {spareTeamsCount === 0 && (
+            {teamAssignmentMode === "PRE_DRAW" && spareTeamsCount === 0 && (
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
                 Tip: Tienes exactamente {playerCount} equipos para {playerCount}{" "}
                 jugadores. Si deseas habilitar el <strong>Re-roll opcional</strong> en el sorteo, agrega al menos 1 equipo extra al bombo.
@@ -771,7 +834,7 @@ export function CreateTournamentWizard() {
                 type="button"
                 size="lg"
                 onClick={handleSubmit}
-                disabled={submitting || selectedTeams.length < playerCount}
+                disabled={submitting || selectedTeams.length < minRequiredTeams}
               >
                 <Sparkles className="h-4 w-4" />
                 {submitting

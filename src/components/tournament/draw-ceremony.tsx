@@ -44,8 +44,10 @@ export function DrawCeremony({
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isOnMatchMode = snapshot.tournament.teamAssignmentMode === "ON_MATCH";
+
   const hasDrawn = snapshot.participants.every(
-    (p) => Boolean(p.assignedTeam) && Boolean(p.groupName)
+    (p) => Boolean(p.groupName) && (isOnMatchMode || Boolean(p.assignedTeam))
   );
 
   const assignedSet = new Set(
@@ -168,15 +170,22 @@ export function DrawCeremony({
               <Badge className="mb-2">Fase 1 • Ceremonia de Sorteo</Badge>
               <CardTitle className="text-2xl sm:text-3xl">
                 {hasDrawn
-                  ? "Equipos y Grupos Sorteados"
-                  : "Sorteo Oficial del Bombo"}
+                  ? isOnMatchMode
+                    ? "Grupos y Consolas Sorteados"
+                    : "Equipos y Grupos Sorteados"
+                  : isOnMatchMode
+                    ? "Sorteo de Grupos y Estaciones"
+                    : "Sorteo Oficial del Bombo"}
               </CardTitle>
               <CardDescription className="mt-1">
                 {snapshot.participants.length} jugadores •{" "}
                 {snapshot.stations.length} estaciones •{" "}
                 {snapshot.tournament.teamPool.length} equipos en bombo
-                {hasDrawn &&
-                  ` • ${spareTeams.length} equipo(s) disponible(s) para re-roll`}
+                {isOnMatchMode
+                  ? " • Los equipos se asignarán al momento de cada partido"
+                  : hasDrawn
+                    ? ` • ${spareTeams.length} equipo(s) disponible(s) para re-roll`
+                    : ""}
               </CardDescription>
             </div>
             <div className="flex flex-wrap gap-2.5">
@@ -215,16 +224,22 @@ export function DrawCeremony({
           <CardContent>
             <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-emerald-500/40 bg-slate-950/90 py-10 px-6 text-center shadow-inner">
               <div className="text-xs font-bold uppercase tracking-[0.25em] text-emerald-400">
-                Girando Bombo FC 26
+                {isOnMatchMode
+                  ? "Sorteando Grupos y Estaciones"
+                  : "Girando Bombo FC 26"}
               </div>
               <div className="flex items-center gap-4 animate-roulette-pop">
-                <TeamCrest teamName={rouletteTeam} size="lg" />
-                <div className="text-left">
+                {!isOnMatchMode && (
+                  <TeamCrest teamName={rouletteTeam} size="lg" />
+                )}
+                <div className={isOnMatchMode ? "text-center" : "text-left"}>
                   <div className="text-2xl font-black text-white">
                     {roulettePlayer}
                   </div>
                   <div className="text-lg font-bold text-emerald-400">
-                    {rouletteTeam}
+                    {isOnMatchMode
+                      ? "Asignando grupo y consola..."
+                      : rouletteTeam}
                   </div>
                 </div>
               </div>
@@ -338,12 +353,18 @@ export function DrawCeremony({
                             {player.playerName}
                           </div>
                           <div className="truncate text-xs font-medium text-emerald-300">
-                            {player.assignedTeam}
+                            {isOnMatchMode
+                              ? "Equipo por asignar al jugar"
+                              : player.assignedTeam}
                           </div>
                         </div>
                       </div>
 
-                      {player.rerollUsed ? (
+                      {isOnMatchMode ? (
+                        <Badge variant="secondary" className="shrink-0">
+                          Al jugar
+                        </Badge>
+                      ) : player.rerollUsed ? (
                         <Badge variant="muted" className="shrink-0">
                           Re-roll usado
                         </Badge>
@@ -383,7 +404,7 @@ export function DrawCeremony({
         </div>
       )}
 
-      {hasDrawn && spareTeams.length > 0 && !spinning && (
+      {hasDrawn && !isOnMatchMode && spareTeams.length > 0 && !spinning && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs text-slate-400">
           <Sparkles className="h-4 w-4 text-amber-400" />
           <span>Equipos restantes en el bombo disponibles para re-roll:</span>

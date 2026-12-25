@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { performInitialDraw, rerollParticipantTeam } from "../draw";
+import {
+  assignMatchTeams,
+  performGroupOnlyDraw,
+  performInitialDraw,
+  rerollParticipantTeam,
+} from "../draw";
 import {
   generateGroupSchedule,
   hasThreeConsecutiveMatches,
@@ -60,6 +65,46 @@ describe("Tournament Draw & Balancing", () => {
         teamPool,
       })
     ).toThrow(/único re-roll/i);
+  });
+
+  it("supports group-only draw and assigns distinct match teams from the chosen pool", () => {
+    const participants = Array.from({ length: 15 }, (_, i) => ({
+      id: `p-${i + 1}`,
+      playerName: `Jugador ${i + 1}`,
+    }));
+    const stations = [
+      { id: "s-1", name: "PS5", sortOrder: 0 },
+      { id: "s-2", name: "PC 1", sortOrder: 1 },
+      { id: "s-3", name: "PC 2", sortOrder: 2 },
+    ];
+
+    const groupDraw = performGroupOnlyDraw({ participants, stations });
+    expect(groupDraw.groups).toHaveLength(3);
+    expect(groupDraw.assignments.every((a) => a.assignedTeam === null)).toBe(true);
+
+    const teamPool = ["Bournemouth", "Brentford", "Girona", "Villarreal"];
+    const picked = assignMatchTeams({
+      matchId: "m-2",
+      homeParticipantId: "p-1",
+      awayParticipantId: "p-2",
+      teamPool,
+      existingMatches: [
+        {
+          id: "m-1",
+          homeParticipantId: "p-1",
+          awayParticipantId: "p-3",
+          homeTeam: "Bournemouth",
+          awayTeam: "Brentford",
+          status: "IN_PROGRESS",
+        },
+      ],
+    });
+
+    expect(picked.homeTeam).not.toBe(picked.awayTeam);
+    expect(teamPool).toContain(picked.homeTeam);
+    expect(teamPool).toContain(picked.awayTeam);
+    expect(["Girona", "Villarreal"]).toContain(picked.homeTeam);
+    expect(["Girona", "Villarreal"]).toContain(picked.awayTeam);
   });
 });
 

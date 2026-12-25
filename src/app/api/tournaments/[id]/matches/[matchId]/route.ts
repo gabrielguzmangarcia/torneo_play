@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
-import { getDb, matches, tournaments } from "@/db";
+import { getDb, matches, participants, tournaments } from "@/db";
 import {
   evaluateKnockoutTie,
   getNextKnockoutStage,
@@ -125,6 +125,18 @@ export async function PATCH(
           (m) => m.stage === nextStage && m.bracketSlot === nextSlot
         );
 
+        let winnerTeam: string | null = null;
+        if (
+          tournament.teamAssignmentMode === "PRE_DRAW" &&
+          evaluation.winnerId
+        ) {
+          const [winnerRow] = await db
+            .select({ assignedTeam: participants.assignedTeam })
+            .from(participants)
+            .where(eq(participants.id, evaluation.winnerId));
+          winnerTeam = winnerRow?.assignedTeam ?? null;
+        }
+
         for (const nm of nextMatches) {
           // Leg 1: top feed is home, bottom feed is away. Leg 2 swaps them.
           const updateHome =
@@ -134,8 +146,18 @@ export async function PATCH(
             .update(matches)
             .set(
               updateHome
-                ? { homeParticipantId: evaluation.winnerId }
-                : { awayParticipantId: evaluation.winnerId }
+                ? {
+                    homeParticipantId: evaluation.winnerId,
+                    ...(tournament.teamAssignmentMode === "PRE_DRAW"
+                      ? { homeTeam: winnerTeam }
+                      : {}),
+                  }
+                : {
+                    awayParticipantId: evaluation.winnerId,
+                    ...(tournament.teamAssignmentMode === "PRE_DRAW"
+                      ? { awayTeam: winnerTeam }
+                      : {}),
+                  }
             )
             .where(eq(matches.id, nm.id));
         }

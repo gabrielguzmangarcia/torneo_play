@@ -84,6 +84,10 @@ export async function POST(
       .delete(matches)
       .where(and(eq(matches.tournamentId, id), ne(matches.stage, "GROUP")));
 
+    const teamByParticipantId = new Map(
+      participantRows.map((p) => [p.id, p.assignedTeam ?? null])
+    );
+
     const firstStage = bracketMatches[0]?.stage;
     await db.insert(matches).values(
       bracketMatches.map((m) => ({
@@ -96,6 +100,14 @@ export async function POST(
         bracketSlot: m.bracketSlot,
         homeParticipantId: m.homeParticipantId,
         awayParticipantId: m.awayParticipantId,
+        homeTeam:
+          tournament.teamAssignmentMode === "PRE_DRAW" && m.homeParticipantId
+            ? (teamByParticipantId.get(m.homeParticipantId) ?? null)
+            : null,
+        awayTeam:
+          tournament.teamAssignmentMode === "PRE_DRAW" && m.awayParticipantId
+            ? (teamByParticipantId.get(m.awayParticipantId) ?? null)
+            : null,
         status: (m.stage === firstStage && m.leg === 1
           ? "IN_PROGRESS"
           : "PENDING") as "IN_PROGRESS" | "PENDING",

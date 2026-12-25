@@ -144,6 +144,23 @@ export function TournamentDashboard({
     }
   };
 
+  const handleAssignMatchTeams = async (matchId: string) => {
+    const res = await fetch(
+      `/api/tournaments/${snapshot.tournament.id}/matches/${matchId}/assign-teams`,
+      { method: "POST" }
+    );
+    const data: TournamentSnapshot & { error?: string } = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || "No se pudieron asignar los equipos.");
+    }
+    setSnapshot(data);
+    setEditingMatch((prev) =>
+      prev && prev.id === matchId
+        ? (data.matches.find((m) => m.id === matchId) ?? prev)
+        : prev
+    );
+  };
+
   const handleCopyShareLink = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -305,8 +322,10 @@ export function TournamentDashboard({
               matches={activeMatches}
               participantsById={participantsById}
               twoLeggedKnockout={snapshot.tournament.twoLeggedKnockout}
+              teamAssignmentMode={snapshot.tournament.teamAssignmentMode}
               onOpenScoreModal={(m) => handleOpenScoreModal(m)}
               onQuickStartMatch={handleQuickStartMatch}
+              onAssignMatchTeams={handleAssignMatchTeams}
             />
           </TabsContent>
 
@@ -322,6 +341,7 @@ export function TournamentDashboard({
             <KnockoutBracketView
               ties={snapshot.knockoutTies}
               twoLeggedKnockout={snapshot.tournament.twoLeggedKnockout}
+              teamAssignmentMode={snapshot.tournament.teamAssignmentMode}
               participantsById={participantsById}
               stationsById={stationsById}
               championId={snapshot.championId}
@@ -331,6 +351,7 @@ export function TournamentDashboard({
               tournamentStatus={snapshot.tournament.status}
               onGenerateKnockout={handleGenerateKnockout}
               onOpenScoreModal={(m, partner) => handleOpenScoreModal(m, partner)}
+              onAssignMatchTeams={handleAssignMatchTeams}
             />
           </TabsContent>
         </Tabs>
@@ -353,8 +374,10 @@ export function TournamentDashboard({
             : undefined
         }
         twoLeggedKnockout={snapshot.tournament.twoLeggedKnockout}
+        teamAssignmentMode={snapshot.tournament.teamAssignmentMode}
         partnerLegMatch={partnerLegMatch}
         onSave={handleSaveMatch}
+        onAssignMatchTeams={handleAssignMatchTeams}
       />
     </div>
   );

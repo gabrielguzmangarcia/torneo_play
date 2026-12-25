@@ -1,8 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Minus, Play, Plus, Trophy } from "lucide-react";
-import type { MatchRow, ParticipantRow } from "@/db/schema";
+import { Check, Dices, Minus, Play, Plus, Trophy } from "lucide-react";
+import type {
+  MatchRow,
+  ParticipantRow,
+  TeamAssignmentMode,
+} from "@/db/schema";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,6 +26,7 @@ interface ScoreModalProps {
   participantsById: Map<string, ParticipantRow>;
   stationName?: string;
   twoLeggedKnockout?: boolean;
+  teamAssignmentMode?: TeamAssignmentMode;
   partnerLegMatch?: MatchRow | null;
   onSave: (payload: {
     matchId: string;
@@ -30,6 +35,7 @@ interface ScoreModalProps {
     awayScore: number | null;
     extraTimeWinnerId: string | null;
   }) => Promise<void>;
+  onAssignMatchTeams?: (matchId: string) => Promise<void>;
 }
 
 export function ScoreModal({
@@ -39,8 +45,10 @@ export function ScoreModal({
   participantsById,
   stationName,
   twoLeggedKnockout = false,
+  teamAssignmentMode = "PRE_DRAW",
   partnerLegMatch = null,
   onSave,
+  onAssignMatchTeams,
 }: ScoreModalProps) {
   if (!match) return null;
 
@@ -52,9 +60,11 @@ export function ScoreModal({
         participantsById={participantsById}
         stationName={stationName}
         twoLeggedKnockout={twoLeggedKnockout}
+        teamAssignmentMode={teamAssignmentMode}
         partnerLegMatch={partnerLegMatch}
         onOpenChange={onOpenChange}
         onSave={onSave}
+        onAssignMatchTeams={onAssignMatchTeams}
       />
     </Dialog>
   );
@@ -65,9 +75,11 @@ function ScoreModalBody({
   participantsById,
   stationName,
   twoLeggedKnockout,
+  teamAssignmentMode,
   partnerLegMatch,
   onOpenChange,
   onSave,
+  onAssignMatchTeams,
 }: Omit<ScoreModalProps, "open" | "match"> & { match: MatchRow }) {
   const [homeScore, setHomeScore] = useState<number>(match.homeScore ?? 0);
   const [awayScore, setAwayScore] = useState<number>(match.awayScore ?? 0);
@@ -75,6 +87,7 @@ function ScoreModalBody({
     match.extraTimeWinnerId ?? null
   );
   const [saving, setSaving] = useState(false);
+  const [assigning, setAssigning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const home = match.homeParticipantId
@@ -85,6 +98,25 @@ function ScoreModalBody({
     : null;
 
   if (!home || !away) return null;
+
+  const homeTeam = match.homeTeam ?? home.assignedTeam;
+  const awayTeam = match.awayTeam ?? away.assignedTeam;
+  const missingTeams = !homeTeam || !awayTeam;
+
+  const handleAssign = async () => {
+    if (!onAssignMatchTeams) return;
+    setError(null);
+    setAssigning(true);
+    try {
+      await onAssignMatchTeams(match.id);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "No se pudieron asignar equipos."
+      );
+    } finally {
+      setAssigning(false);
+    }
+  };
 
   // Determine whether this knockout match requires an extra-time/penalties winner check
   const isKnockout = match.stage !== "GROUP";
@@ -169,16 +201,44 @@ function ScoreModalBody({
           </div>
         )}
 
+        {teamAssignmentMode === "ON_MATCH" &&
+          onAssignMatchTeams &&
+          match.status !== "COMPLETED" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5">
+              <span className="text-xs font-medium text-amber-200">
+                {missingTeams
+                  ? "Equipos aún no asignados para este partido."
+                  : "Equipos asignados desde el bombo."}
+              </span>
+              <Button
+                type="button"
+                variant={missingTeams ? "gold" : "outline"}
+                size="sm"
+                disabled={assigning || saving}
+                onClick={handleAssign}
+              >
+                <Dices
+                  className={cn("h-3.5 w-3.5", assigning && "animate-spin")}
+                />
+                {assigning
+                  ? "Asignando..."
+                  : missingTeams
+                    ? "Asignar Equipos"
+                    : "Re-asignar Equipos"}
+              </Button>
+            </div>
+          )}
+
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-2xl border border-slate-800 bg-slate-950/80 p-4">
           {/* Home */}
           <div className="flex flex-col items-center gap-2 text-center">
-            <TeamCrest teamName={home.assignedTeam} size="lg" />
+            <TeamCrest teamName={homeTeam} size="lg" />
             <div>
               <div className="text-sm font-bold text-white">
                 {home.playerName}
               </div>
               <div className="text-xs text-emerald-400">
-                {home.assignedTeam}
+                {homeTeam ?? "Sin equipo"}
               </div>
             </div>
             <div className="flex items-center gap-2 pt-1">
@@ -217,13 +277,13 @@ function ScoreModalBody({
 
           {/* Away */}
           <div className="flex flex-col items-center gap-2 text-center">
-            <TeamCrest teamName={away.assignedTeam} size="lg" />
+            <TeamCrest teamName={awayTeam} size="lg" />
             <div>
               <div className="text-sm font-bold text-white">
                 {away.playerName}
               </div>
               <div className="text-xs text-emerald-400">
-                {away.assignedTeam}
+                {awayTeam ?? "Sin equipo"}
               </div>
             </div>
             <div className="flex items-center gap-2 pt-1">
@@ -290,13 +350,19 @@ function ScoreModalBody({
                         : "border-slate-700 bg-slate-950/70 text-slate-300 hover:border-slate-600"
                     )}
                   >
-                    <TeamCrest teamName={player.assignedTeam} size="sm" />
+                    <TeamCrest
+                      teamName={
+                        player.id === home.id ? homeTeam : awayTeam
+                      }
+                      size="sm"
+                    />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-xs font-bold">
                         {player.playerName}
                       </div>
                       <div className="truncate text-[11px] text-slate-400">
-                        {player.assignedTeam}
+                        {(player.id === home.id ? homeTeam : awayTeam) ??
+                          "Sin equipo"}
                       </div>
                     </div>
                   </button>

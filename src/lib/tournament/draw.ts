@@ -12,7 +12,7 @@ export interface DrawStationInput {
 export interface DrawAssignmentResult {
   participantId: string;
   playerName: string;
-  assignedTeam: string;
+  assignedTeam: string | null;
   groupName: string;
   stationId: string;
   stationName: string;
@@ -201,4 +201,166 @@ export function rerollParticipantTeam(input: {
 
   const chosen = spareTeams[Math.floor(rng() * spareTeams.length)];
   return { newTeam: chosen };
+}
+
+/**
+ * Distributes participants evenly into groups mapped 1-to-1 to stations
+ * without assigning teams yet (used when teams are drawn on each match).
+ */
+export function performGroupOnlyDraw(input: {
+  participants: readonly DrawParticipantInput[];
+  stations: readonly DrawStationInput[];
+  rng?: () => number;
+}): DrawOutput {
+  const rng = input.rng ?? Math.random;
+
+  if (input.participants.length < 2) {
+    throw new Error("Se necesitan al menos 2 participantes para el sorteo.");
+  }
+  if (input.stations.length < 1) {
+    throw new Error("Se necesita al menos 1 estación/consola.");
+  }
+
+  const sortedStations = [...input.stations].sort(
+    (a, b) => a.sortOrder - b.sortOrder
+  );
+  const shuffledParticipants = shuffleArray(input.participants, rng);
+
+  const numGroups = computeGroupCount(
+    shuffledParticipants.length,
+    sortedStations.length
+  );
+
+  const baseSize = Math.floor(shuffledParticipants.length / numGroups);
+  const remainder = shuffledParticipants.length % numGroups;
+
+  const groups: GroupAllocation[] = [];
+  const assignmentById = new Map<string, DrawAssignmentResult>();
+
+  let cursor = 0;
+  for (let g = 0; g < numGroups; g += 1) {
+    const size = baseSize + (g < remainder ? 1 : 0);
+    const station = sortedStations[g];
+    const groupName = getGroupLabel(g);
+    const groupParticipants = shuffledParticipants.slice(cursor, cursor + size);
+
+    const participantIds: string[] = [];
+    for (const p of groupParticipants) {
+      participantIds.push(p.id);
+      assignmentById.set(p.id, {
+        participantId: p.id,
+        playerName: p.playerName,
+        assignedTeam: null,
+        groupName,
+        stationId: station.id,
+        stationName: station.name,
+        rerollUsed: false,
+      });
+    }
+
+    groups.push({
+      groupName,
+      stationId: station.id,
+      stationName: station.name,
+      participantIds,
+    });
+
+    cursor += size;
+  }
+
+  const assignments = input.participants.map((p) => {
+    const found = assignmentById.get(p.id);
+    if (!found) {
+      throw new Error(`No se pudo asignar grupo a ${p.playerName}.`);
+    }
+    return found;
+  });
+
+  return { assignments, groups };
+}
+
+/**
+ * Assigns 2 distinct teams from `teamPool` for a match when it's time to play.
+ * Prioritizes teams not currently in use on active IN_PROGRESS matches and
+ * not previously used by each respective participant in earlier matches.
+ */
+export function assignMatchTeams(input: {
+  matchId: string;
+  homeParticipantId: string;
+  awayParticipantId: string;
+  teamPool: readonly string[];
+  existingMatches: readonly {
+    id: string;
+    homeParticipantId: string | null;
+    awayParticipantId: string | null;
+    homeTeam: string | null;
+    awayTeam: string | null;
+    status: string;
+  }[];
+  rng?: () => number;
+}): { homeTeam: string; awayTeam: string } {
+  const rng = input.rng ?? Math.random;
+  const uniqueTeams = Array.from(
+    new Set(input.teamPool.map((t) => t.trim()).filter(Boolean))
+  );
+
+  if (uniqueTeams.length < 2) {
+    throw new Error(
+      "El bombo debe tener al menos 2 equipos para asignar un partido."
+    );
+  }
+
+  const activeTeamsElsewhere = new Set<string>();
+  const homeUsedTeams = new Set<string>();
+  const awayUsedTeams = new Set<string>();
+
+  for (const m of input.existingMatches) {
+    if (m.id === input.matchId) continue;
+
+    if (m.status === "IN_PROGRESS") {
+      if (m.homeTeam) activeTeamsElsewhere.add(m.homeTeam);
+      if (m.awayTeam) activeTeamsElsewhere.add(m.awayTeam);
+    }
+
+    if (m.homeParticipantId === input.homeParticipantId && m.homeTeam) {
+      homeUsedTeams.add(m.homeTeam);
+    }
+    if (m.awayParticipantId === input.homeParticipantId && m.awayTeam) {
+      homeUsedTeams.add(m.awayTeam);
+    }
+    if (m.homeParticipantId === input.awayParticipantId && m.homeTeam) {
+      awayUsedTeams.add(m.homeTeam);
+    }
+    if (m.awayParticipantId === input.awayParticipantId && m.awayTeam) {
+      awayUsedTeams.add(m.awayTeam);
+    }
+  }
+
+  const pickForPlayer = (
+    usedByPlayer: Set<string>,
+    excludeTeam?: string
+  ): string => {
+    const basePool = uniqueTeams.filter((t) => t !== excludeTeam);
+    const freshAndFree = basePool.filter(
+      (t) => !usedByPlayer.has(t) && !activeTeamsElsewhere.has(t)
+    );
+    const freshOnly = basePool.filter((t) => !usedByPlayer.has(t));
+    const freeOnly = basePool.filter((t) => !activeTeamsElsewhere.has(t));
+
+    const candidates =
+      freshAndFree.length > 0
+        ? freshAndFree
+        : freshOnly.length > 0
+          ? freshOnly
+          : freeOnly.length > 0
+            ? freeOnly
+            : basePool;
+
+    return candidates[Math.floor(rng() * candidates.length)];
+  };
+
+  const homeTeam = pickForPlayer(homeUsedTeams);
+  const awayTeam = pickForPlayer(awayUsedTeams, homeTeam);
+
+  return { homeTeam, awayTeam };
 }

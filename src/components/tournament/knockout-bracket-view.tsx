@@ -1,9 +1,14 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import confetti from "canvas-confetti";
-import { Crown, Monitor, Sparkles, Swords, Trophy } from "lucide-react";
-import type { MatchRow, ParticipantRow, StationRow } from "@/db/schema";
+import { Crown, Dices, Monitor, Sparkles, Swords, Trophy } from "lucide-react";
+import type {
+  MatchRow,
+  ParticipantRow,
+  StationRow,
+  TeamAssignmentMode,
+} from "@/db/schema";
 import type { TieEvaluation } from "@/lib/tournament/knockout";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +19,7 @@ import { TeamCrest } from "./team-crest";
 interface KnockoutBracketViewProps {
   ties: TieEvaluation[];
   twoLeggedKnockout: boolean;
+  teamAssignmentMode: TeamAssignmentMode;
   participantsById: Map<string, ParticipantRow>;
   stationsById: Map<string, StationRow>;
   championId: string | null;
@@ -21,6 +27,7 @@ interface KnockoutBracketViewProps {
   tournamentStatus: string;
   onGenerateKnockout: () => void;
   onOpenScoreModal: (match: MatchRow, partnerLeg: MatchRow | null) => void;
+  onAssignMatchTeams: (matchId: string) => Promise<void>;
 }
 
 const STAGE_TITLES = {
@@ -32,6 +39,7 @@ const STAGE_TITLES = {
 export function KnockoutBracketView({
   ties,
   twoLeggedKnockout,
+  teamAssignmentMode,
   participantsById,
   stationsById,
   championId,
@@ -39,6 +47,7 @@ export function KnockoutBracketView({
   tournamentStatus,
   onGenerateKnockout,
   onOpenScoreModal,
+  onAssignMatchTeams,
 }: KnockoutBracketViewProps) {
   const celebratedRef = useRef<string | null>(null);
   const champion = championId ? participantsById.get(championId) : null;
@@ -146,9 +155,11 @@ export function KnockoutBracketView({
                     key={`${tie.stage}-${tie.bracketSlot}`}
                     tie={tie}
                     twoLeggedKnockout={twoLeggedKnockout}
+                    teamAssignmentMode={teamAssignmentMode}
                     participantsById={participantsById}
                     stationsById={stationsById}
                     onOpenScoreModal={onOpenScoreModal}
+                    onAssignMatchTeams={onAssignMatchTeams}
                   />
                 ))}
               </div>
@@ -163,16 +174,21 @@ export function KnockoutBracketView({
 function TieCard({
   tie,
   twoLeggedKnockout,
+  teamAssignmentMode,
   participantsById,
   stationsById,
   onOpenScoreModal,
+  onAssignMatchTeams,
 }: {
   tie: TieEvaluation;
   twoLeggedKnockout: boolean;
+  teamAssignmentMode: TeamAssignmentMode;
   participantsById: Map<string, ParticipantRow>;
   stationsById: Map<string, StationRow>;
   onOpenScoreModal: (match: MatchRow, partnerLeg: MatchRow | null) => void;
+  onAssignMatchTeams: (matchId: string) => Promise<void>;
 }) {
+  const [assigningId, setAssigningId] = useState<string | null>(null);
   const home = tie.homeTeamId ? participantsById.get(tie.homeTeamId) : null;
   const away = tie.awayTeamId ? participantsById.get(tie.awayTeamId) : null;
 
@@ -183,6 +199,18 @@ function TieCard({
 
   const leg1AsMatch = tie.leg1 as MatchRow | null;
   const leg2AsMatch = tie.leg2 as MatchRow | null;
+
+  const leg1HomeTeam = leg1AsMatch?.homeTeam ?? home?.assignedTeam ?? null;
+  const leg1AwayTeam = leg1AsMatch?.awayTeam ?? away?.assignedTeam ?? null;
+
+  const handleAssign = async (matchId: string) => {
+    setAssigningId(matchId);
+    try {
+      await onAssignMatchTeams(matchId);
+    } finally {
+      setAssigningId(null);
+    }
+  };
 
   return (
     <Card
@@ -208,8 +236,18 @@ function TieCard({
       <CardContent className="space-y-3 p-4">
         {/* Team Rows */}
         {[
-          { player: home, agg: tie.aggregateHome, slotLabel: "Por definir" },
-          { player: away, agg: tie.aggregateAway, slotLabel: "Por definir" },
+          {
+            player: home,
+            team: leg1HomeTeam,
+            agg: tie.aggregateHome,
+            slotLabel: "Por definir",
+          },
+          {
+            player: away,
+            team: leg1AwayTeam,
+            agg: tie.aggregateAway,
+            slotLabel: "Por definir",
+          },
         ].map((entry, i) => {
           const isWinner =
             entry.player && tie.winnerId === entry.player.id;
@@ -224,10 +262,7 @@ function TieCard({
               )}
             >
               <div className="flex min-w-0 items-center gap-2.5">
-                <TeamCrest
-                  teamName={entry.player?.assignedTeam}
-                  size="sm"
-                />
+                <TeamCrest teamName={entry.team} size="sm" />
                 <div className="min-w-0">
                   <div
                     className={cn(
@@ -239,7 +274,7 @@ function TieCard({
                   </div>
                   {entry.player && (
                     <div className="truncate text-[11px] text-slate-400">
-                      {entry.player.assignedTeam}
+                      {entry.team ?? "Equipo por asignar"}
                     </div>
                   )}
                 </div>
@@ -261,38 +296,87 @@ function TieCard({
 
         {/* Leg Actions */}
         {readyToPlay && leg1AsMatch && (
-          <div className="flex flex-wrap gap-2 pt-1">
-            <Button
-              type="button"
-              variant={leg1AsMatch.status === "COMPLETED" ? "outline" : "default"}
-              size="sm"
-              className="flex-1"
-              onClick={() => onOpenScoreModal(leg1AsMatch, leg2AsMatch)}
-            >
-              {twoLeggedKnockout ? "Ida" : "Marcador"}
-              {leg1AsMatch.status === "COMPLETED" &&
-                ` (${leg1AsMatch.homeScore}-${leg1AsMatch.awayScore})`}
-            </Button>
+          <div className="space-y-2 pt-1">
+            {teamAssignmentMode === "ON_MATCH" &&
+              leg1AsMatch.status !== "COMPLETED" &&
+              (!leg1AsMatch.homeTeam || !leg1AsMatch.awayTeam) && (
+                <Button
+                  type="button"
+                  variant="gold"
+                  size="sm"
+                  className="w-full"
+                  disabled={assigningId === leg1AsMatch.id}
+                  onClick={() => handleAssign(leg1AsMatch.id)}
+                >
+                  <Dices
+                    className={cn(
+                      "h-3.5 w-3.5",
+                      assigningId === leg1AsMatch.id && "animate-spin"
+                    )}
+                  />
+                  {twoLeggedKnockout
+                    ? "Asignar Equipos (Ida)"
+                    : "Asignar Equipos"}
+                </Button>
+              )}
 
-            {twoLeggedKnockout && leg2AsMatch && (
+            {teamAssignmentMode === "ON_MATCH" &&
+              twoLeggedKnockout &&
+              leg2AsMatch &&
+              leg1AsMatch.status === "COMPLETED" &&
+              leg2AsMatch.status !== "COMPLETED" &&
+              (!leg2AsMatch.homeTeam || !leg2AsMatch.awayTeam) && (
+                <Button
+                  type="button"
+                  variant="gold"
+                  size="sm"
+                  className="w-full"
+                  disabled={assigningId === leg2AsMatch.id}
+                  onClick={() => handleAssign(leg2AsMatch.id)}
+                >
+                  <Dices
+                    className={cn(
+                      "h-3.5 w-3.5",
+                      assigningId === leg2AsMatch.id && "animate-spin"
+                    )}
+                  />
+                  Asignar Equipos (Vuelta)
+                </Button>
+              )}
+
+            <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
-                variant={
-                  leg2AsMatch.status === "COMPLETED"
-                    ? "outline"
-                    : leg1AsMatch.status === "COMPLETED"
-                      ? "default"
-                      : "secondary"
-                }
+                variant={leg1AsMatch.status === "COMPLETED" ? "outline" : "default"}
                 size="sm"
                 className="flex-1"
-                onClick={() => onOpenScoreModal(leg2AsMatch, leg1AsMatch)}
+                onClick={() => onOpenScoreModal(leg1AsMatch, leg2AsMatch)}
               >
-                Vuelta
-                {leg2AsMatch.status === "COMPLETED" &&
-                  ` (${leg2AsMatch.homeScore}-${leg2AsMatch.awayScore})`}
+                {twoLeggedKnockout ? "Ida" : "Marcador"}
+                {leg1AsMatch.status === "COMPLETED" &&
+                  ` (${leg1AsMatch.homeScore}-${leg1AsMatch.awayScore})`}
               </Button>
-            )}
+
+              {twoLeggedKnockout && leg2AsMatch && (
+                <Button
+                  type="button"
+                  variant={
+                    leg2AsMatch.status === "COMPLETED"
+                      ? "outline"
+                      : leg1AsMatch.status === "COMPLETED"
+                        ? "default"
+                        : "secondary"
+                  }
+                  size="sm"
+                  className="flex-1"
+                  onClick={() => onOpenScoreModal(leg2AsMatch, leg1AsMatch)}
+                >
+                  Vuelta
+                  {leg2AsMatch.status === "COMPLETED" &&
+                    ` (${leg2AsMatch.homeScore}-${leg2AsMatch.awayScore})`}
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </CardContent>

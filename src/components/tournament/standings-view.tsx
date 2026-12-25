@@ -172,7 +172,7 @@ export function StandingsView({
                                   )}
                                 </div>
                                 <div className="truncate text-[11px] text-slate-400">
-                                  {row.assignedTeam}
+                                  {row.assignedTeam ?? "Equipo por partido"}
                                 </div>
                               </div>
                             </div>
@@ -281,7 +281,7 @@ export function StandingsView({
                                 {row.playerName}
                               </div>
                               <div className="text-[11px] text-slate-400">
-                                {row.assignedTeam}
+                                {row.assignedTeam ?? "Equipo por partido"}
                               </div>
                             </div>
                           </div>
