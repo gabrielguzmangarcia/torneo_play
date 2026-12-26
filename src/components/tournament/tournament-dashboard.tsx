@@ -356,10 +356,11 @@ export function TournamentDashboard({
                 variant="outline"
                 size="sm"
                 onClick={() => setResetDialogOpen(true)}
-                title="Reiniciar a edición de parámetros sin borrar participantes ni estaciones"
+                title="Resetear torneo y volver a la configuración sin borrar participantes ni estaciones"
+                className="border-amber-500/40 text-amber-200 hover:bg-amber-500/10"
               >
                 <RotateCcw className="h-3.5 w-3.5 text-amber-400" />
-                <span className="hidden sm:inline">Editar parámetros</span>
+                <span>Resetear y configurar</span>
               </Button>
             )}
 
@@ -438,6 +439,7 @@ export function TournamentDashboard({
           snapshot={snapshot}
           onSnapshotUpdate={setSnapshot}
           canEdit={isAuthenticated}
+          onRequestReset={() => setResetDialogOpen(true)}
         />
       ) : (
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-5">

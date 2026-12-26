@@ -7,6 +7,7 @@ import {
   Dices,
   Monitor,
   RefreshCw,
+  RotateCcw,
   Shield,
   Sparkles,
   Users,
@@ -28,12 +29,14 @@ interface DrawCeremonyProps {
   snapshot: TournamentSnapshot;
   onSnapshotUpdate: (next: TournamentSnapshot) => void;
   canEdit?: boolean;
+  onRequestReset?: () => void;
 }
 
 export function DrawCeremony({
   snapshot,
   onSnapshotUpdate,
   canEdit = true,
+  onRequestReset,
 }: DrawCeremonyProps) {
   const [spinning, setSpinning] = useState(false);
   const [rouletteTeam, setRouletteTeam] = useState<string>(
@@ -192,6 +195,19 @@ export function DrawCeremony({
             </div>
             {canEdit ? (
               <div className="flex flex-wrap gap-2.5">
+                {onRequestReset && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="lg"
+                    onClick={onRequestReset}
+                    disabled={spinning || confirming}
+                    className="border-amber-500/40 text-amber-200 hover:bg-amber-500/10"
+                  >
+                    <RotateCcw className="h-4 w-4 text-amber-400" />
+                    Resetear y volver a configuración
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant={hasDrawn ? "outline" : "default"}

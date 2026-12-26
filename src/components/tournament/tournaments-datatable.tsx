@@ -651,8 +651,8 @@ export function TournamentsDataTable({
                           {tournament.status !== "DRAFT" && (
                             <Button
                               type="button"
-                              variant="ghost"
-                              size="icon"
+                              variant="outline"
+                              size="sm"
                               onClick={() =>
                                 setResetTarget({
                                   id: tournament.id,
@@ -660,10 +660,11 @@ export function TournamentsDataTable({
                                   hasMatches: totalMatches > 0,
                                 })
                               }
-                              title="Reiniciar para editar parámetros (sin borrar torneo ni participantes)"
-                              className="h-8 w-8 text-slate-400 hover:text-amber-300"
+                              title="Resetear y volver a la configuración del torneo (sin borrar torneo ni participantes)"
+                              className="border-amber-500/35 text-amber-200 hover:bg-amber-500/10"
                             >
-                              <RotateCcw className="h-4 w-4" />
+                              <RotateCcw className="h-3.5 w-3.5 text-amber-400" />
+                              Resetear
                             </Button>
                           )}
                           <Button
