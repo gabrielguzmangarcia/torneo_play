@@ -15,6 +15,7 @@ import {
   EyeOff,
   Filter,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
   Trophy,
@@ -42,6 +43,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ResetTournamentDialog } from "./reset-tournament-dialog";
 
 interface TournamentsDataTableProps {
   initialData: PaginatedTournamentsResult;
@@ -90,6 +92,11 @@ export function TournamentsDataTable({
   const [togglingPublishId, setTogglingPublishId] = useState<string | null>(
     null
   );
+  const [resetTarget, setResetTarget] = useState<{
+    id: string;
+    name: string;
+    hasMatches: boolean;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -641,6 +648,24 @@ export function TournamentsDataTable({
                               <ExternalLink className="h-3.5 w-3.5" />
                             </Link>
                           </Button>
+                          {tournament.status !== "DRAFT" && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() =>
+                                setResetTarget({
+                                  id: tournament.id,
+                                  name: tournament.name,
+                                  hasMatches: totalMatches > 0,
+                                })
+                              }
+                              title="Reiniciar para editar parámetros (sin borrar torneo ni participantes)"
+                              className="h-8 w-8 text-slate-400 hover:text-amber-300"
+                            >
+                              <RotateCcw className="h-4 w-4" />
+                            </Button>
+                          )}
                           <Button
                             type="button"
                             variant="ghost"
@@ -765,6 +790,15 @@ export function TournamentsDataTable({
           </div>
         </div>
       </Card>
+
+      <ResetTournamentDialog
+        tournamentId={resetTarget?.id ?? null}
+        tournamentName={resetTarget?.name ?? ""}
+        hasMatches={resetTarget?.hasMatches ?? false}
+        onOpenChange={(open) => {
+          if (!open) setResetTarget(null);
+        }}
+      />
     </div>
   );
 }

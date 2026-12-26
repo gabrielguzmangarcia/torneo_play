@@ -15,6 +15,7 @@ import {
   Monitor,
   Radio,
   RefreshCw,
+  RotateCcw,
   Share2,
   Table2,
   Trophy,
@@ -45,6 +46,7 @@ import { StandingsView } from "./standings-view";
 import { KnockoutBracketView } from "./knockout-bracket-view";
 import { ScoreModal } from "./score-modal";
 import { ChampionDiplomaModal } from "./champion-diploma-modal";
+import { ResetTournamentDialog } from "./reset-tournament-dialog";
 
 interface TournamentDashboardProps {
   initialSnapshot: TournamentSnapshot;
@@ -72,6 +74,7 @@ export function TournamentDashboard({
   const [diplomaOpen, setDiplomaOpen] = useState(false);
   const [diplomaPlace, setDiplomaPlace] = useState<PodiumPlace>(1);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [togglingPublish, setTogglingPublish] = useState(false);
 
   const handleTogglePublish = async () => {
@@ -347,6 +350,19 @@ export function TournamentDashboard({
               </Button>
             )}
 
+            {isAuthenticated && snapshot.tournament.status !== "DRAFT" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setResetDialogOpen(true)}
+                title="Reiniciar a edición de parámetros sin borrar participantes ni estaciones"
+              >
+                <RotateCcw className="h-3.5 w-3.5 text-amber-400" />
+                <span className="hidden sm:inline">Editar parámetros</span>
+              </Button>
+            )}
+
             {sanitizedRulesHtml && (
               <Button
                 type="button"
@@ -557,6 +573,14 @@ export function TournamentDashboard({
         partnerLegMatch={partnerLegMatch}
         onSave={handleSaveMatch}
         onAssignMatchTeams={handleAssignMatchTeams}
+      />
+
+      {/* Reset to Draft for Parameter Editing */}
+      <ResetTournamentDialog
+        tournamentId={resetDialogOpen ? snapshot.tournament.id : null}
+        tournamentName={snapshot.tournament.name}
+        hasMatches={snapshot.matches.length > 0}
+        onOpenChange={setResetDialogOpen}
       />
     </div>
   );
